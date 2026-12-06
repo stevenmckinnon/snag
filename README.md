@@ -73,6 +73,10 @@ with its own MCP settings. The server is this app run as `Snag --mcp`. Its tools
 - `get_screenshot`: a screen as an image, so the agent sees the fault before changing anything.
 - `mark_fixed`: the agent reports what it fixed, with a note. The snag shows "Agent says fixed" and stays
   open until you press Fixed or he looks again and agrees.
+- `query_snag`: the agent says it doubts a snag is a real fault, and why (the code shows it's deliberate,
+  it's test data, the fix would break something). The snag shows "Agent queries this" and stays open. You
+  rule: "Not a snag" agrees and teaches the inspector; "Still a snag" puts it back on the agent's list.
+  An agent can't dismiss a snag or add to the "not a snag" list itself.
 
 The server only reads your jobs. What an agent reports goes in an inbox folder that the app takes in, so it
 works whether or not Snag is open. Snag still never edits code.

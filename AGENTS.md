@@ -27,7 +27,8 @@ Native macOS app, SwiftUI, SwiftPM, macOS 14+. No third-party dependencies.
   the owner saying so; the tests guard it. Snag never edits the owner's code. The hand-over is
   a prompt for the owner's own agent, which reaches Snag through its MCP server (`Snag --mcp`,
   `AgentServer.swift`): the server only reads `jobs.json`, and what an agent reports goes through the
-  inbox folder for the app to take in. Don't give the server a tool that writes anywhere else.
+  inbox folder for the app to take in. Don't give the server a tool that writes anywhere else, or one that lets an agent dismiss a snag or add to the
+  "not a snag" list: an agent may only query, and the owner rules.
 - The owner's screenshots, scorecard cases and jobs (`jobs.json`) live in `~/Library/Application Support/Snag`,
   never in the repository.
 - Nothing is committed, pushed or released without the owner's yes.

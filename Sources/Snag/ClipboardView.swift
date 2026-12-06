@@ -268,7 +268,18 @@ struct SnagRow: View {
                         .background(Theme.fixed.opacity(0.18), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                         .help("Reported through Snag's MCP server. Look again to check it.")
                 }
+                if snag.isQueried {
+                    Label("Agent queries this: \(snag.query ?? "")", systemImage: "questionmark.bubble")
+                        .font(Theme.body(11, weight: .medium))
+                        .foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
+                        .background(Theme.minor.opacity(0.2), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .help("Your agent doubts this is a snag. \"Not a snag\" agrees and teaches the inspector; \"Still a snag\" puts it back on the agent's list.")
+                }
                 HStack(spacing: 6) {
+                    if snag.isQueried { Button("Still a snag") { mark(.open) } }
                     if snag.status == .fixed {
                         Button("Reopen") { mark(.open) }
                     } else {

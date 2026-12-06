@@ -5,14 +5,26 @@ import ImageIO
 // the screenshots and says what it fixed. Run as `Snag --mcp`, speaking JSON-RPC over stdin and stdout.
 // It reads the saved jobs and never changes them: what the agent says goes in an inbox the app takes in.
 
-/// "This agent says it fixed these", waiting for the app to take it in.
+/// What an agent says about some snags, waiting for the app to take it in: that it fixed them, or
+/// that it doubts they are snags.
 public struct Claim: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable { case fixed, query }
+
     public var snags: [UUID]
     public var note: String
     public var at: Date
+    public var kind: Kind
 
-    public init(snags: [UUID], note: String, at: Date = Date()) {
-        self.snags = snags; self.note = note; self.at = at
+    public init(snags: [UUID], note: String, at: Date = Date(), kind: Kind = .fixed) {
+        self.snags = snags; self.note = note; self.at = at; self.kind = kind
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        snags = try c.decode([UUID].self, forKey: .snags)
+        note = (try? c.decode(String.self, forKey: .note)) ?? ""
+        at = (try? c.decode(Date.self, forKey: .at)) ?? Date()
+        kind = (try? c.decode(Kind.self, forKey: .kind)) ?? .fixed
     }
 }
 
@@ -50,7 +62,7 @@ public struct ClaimInbox: Sendable {
 }
 
 public extension JobBook {
-    /// Note on each of these open snags that an agent says it is fixed. Returns how many were noted.
+    /// Note on each of these open snags what an agent says about it. Returns how many were noted.
     @discardableResult
     mutating func take(_ claim: Claim) -> Int {
         let ids = Set(claim.snags)
@@ -58,7 +70,11 @@ public extension JobBook {
         for room in jobs.flatMap(\.round.rooms) where room.snags.contains(where: { ids.contains($0.id) }) {
             updateRoom(room.id) { room in
                 for s in room.snags.indices where ids.contains(room.snags[s].id) && room.snags[s].status == .open {
-                    room.snags[s].claim = claim.note
+                    // The latest word stands: a snag is reported fixed or queried, not both.
+                    switch claim.kind {
+                    case .fixed: room.snags[s].claim = claim.note; room.snags[s].query = nil
+                    case .query: room.snags[s].query = claim.note; room.snags[s].claim = nil
+                    }
                     noted += 1
                 }
             }
@@ -114,9 +130,11 @@ public struct AgentServer {
     static let instructions = """
     Snag is a Mac app that inspects an app's or site's screens and lists the visual faults it finds ("snags"). \
     Each app or site is a job. Use list_jobs to see them, get_snags for one job's open snags, and get_screenshot \
-    to see a screen before changing anything. Fix the code, then call mark_fixed with the ids of the snags you \
-    changed code for and a short note of what you changed. Only mark what you fixed. The owner checks each fix \
-    in Snag; a snag stays open there until they agree.
+    to see a screen before changing anything. Fix what is plainly a fault, then call mark_fixed with the ids of \
+    the snags you changed code for and a short note of what you changed. Only mark what you fixed. The inspector \
+    sees pixels, not code: if the code shows something is deliberate, or it is test data or a capture quirk, or \
+    it can't be fixed safely, don't change it and don't skip it silently; call query_snag with your reason. You \
+    can't dismiss a snag yourself. The owner rules on every fix and every query in Snag.
     """
 
     // MARK: JSON-RPC
@@ -226,6 +244,19 @@ public struct AgentServer {
                 "required": ["snags"],
             ],
         ],
+        [
+            "name": "query_snag",
+            "title": "Query a snag",
+            "description": "Say you doubt a snag is a real fault, or that it shouldn't be fixed as described, and why: the code shows it is deliberate, it is test data or a quirk of the capture, or the fix would break something. This only asks. The snag stays open and the owner decides; you cannot dismiss it.",
+            "inputSchema": [
+                "type": "object",
+                "properties": [
+                    "snag": ["type": "string", "description": "The snag's id, from get_snags."],
+                    "reason": ["type": "string", "description": "One or two sentences the owner can check, naming the file or evidence."],
+                ],
+                "required": ["snag", "reason"],
+            ],
+        ],
     ]
 
     /// The jobs with claims still in the inbox already noted, so an agent sees what it has reported
@@ -244,6 +275,8 @@ public struct AgentServer {
         case "mark_fixed":
             let ids = (arguments["snags"] as? [Any] ?? []).compactMap { $0 as? String }
             return markFixed(ids, note: arguments["note"] as? String)
+        case "query_snag":
+            return querySnag(arguments["snag"] as? String, reason: arguments["reason"] as? String)
         default: return nil
         }
     }
@@ -251,10 +284,9 @@ public struct AgentServer {
     /// The first eight characters of an id: short enough to read and repeat, long enough to be one screen or snag.
     public static func short(_ id: UUID) -> String { String(id.uuidString.prefix(8)).lowercased() }
 
-    static func counts(_ job: Job) -> (open: Int, claimed: Int, screens: Int) {
+    static func counts(_ job: Job) -> (open: Int, claimed: Int, queried: Int, screens: Int) {
         let snags = job.round.rooms.flatMap(\.openSnags)
-        let claimed = snags.filter(\.isClaimed).count
-        return (snags.count - claimed, claimed, job.round.rooms.count)
+        return (snags.filter(\.isUntouched).count, snags.filter(\.isClaimed).count, snags.filter(\.isQueried).count, job.round.rooms.count)
     }
 
     func listJobs() -> Reply {
@@ -265,6 +297,7 @@ public struct AgentServer {
             let count = Self.counts(job)
             var line = "- \(JobSheet.oneLine(job.displayName)): \(count.open) open \(count.open == 1 ? "snag" : "snags") on \(count.screens) \(count.screens == 1 ? "screen" : "screens")"
             if count.claimed > 0 { line += ", \(count.claimed) reported fixed and waiting for the owner" }
+            if count.queried > 0 { line += ", \(count.queried) queried and waiting for the owner" }
             line += ". Project folder: \(job.projectFolder ?? "not chosen")."
             lines.append(line)
         }
@@ -296,17 +329,22 @@ public struct AgentServer {
         let rooms = job.round.rooms.filter { !$0.openSnags.isEmpty }
         var lines = ["# Snag list: \(JobSheet.oneLine(job.displayName))", ""]
         lines.append("Project folder: \(job.projectFolder ?? "not chosen in Snag").")
-        guard rooms.contains(where: { $0.openSnags.contains { !$0.isClaimed } }) else {
-            let claimed = Self.counts(job).claimed
-            lines.append(claimed == 0 ? "No open snags." : "Nothing left to fix: \(claimed) reported fixed, waiting for the owner to check in Snag.")
+        guard rooms.contains(where: { $0.openSnags.contains(where: \.isUntouched) }) else {
+            let count = Self.counts(job)
+            lines.append(count.claimed + count.queried == 0 ? "No open snags."
+                         : "Nothing left to do: \(count.claimed) reported fixed and \(count.queried) queried, waiting for the owner in Snag.")
             return Reply(text: lines.joined(separator: "\n"))
         }
         lines.append("Visual faults found on these screens. Regions are percentages of the screenshot, from its top-left.")
         var waiting: [String] = []
+        var queried: [String] = []
         for room in rooms {
-            let todo = room.openSnags.filter { !$0.isClaimed }
+            let todo = room.openSnags.filter(\.isUntouched)
             for snag in room.openSnags where snag.isClaimed {
                 waiting.append("- [\(Self.short(snag.id))] \(JobSheet.oneLine(snag.title))")
+            }
+            for snag in room.openSnags where snag.isQueried {
+                queried.append("- [\(Self.short(snag.id))] \(JobSheet.oneLine(snag.title)). Queried because: \(JobSheet.oneLine(snag.query ?? ""))")
             }
             guard !todo.isEmpty else { continue }
             lines += ["", "## \(JobSheet.oneLine(room.screen ?? room.label))", "",
@@ -319,6 +357,9 @@ public struct AgentServer {
         }
         if !waiting.isEmpty {
             lines += ["", "## Already reported fixed", "", "Waiting for the owner to check. Leave these alone unless asked."] + waiting
+        }
+        if !queried.isEmpty {
+            lines += ["", "## Already queried", "", "An agent doubted these and the owner hasn't ruled yet. Don't fix or query them again."] + queried
         }
         return Reply(text: lines.joined(separator: "\n"))
     }
@@ -361,9 +402,26 @@ public struct AgentServer {
         return Reply(text: text)
     }
 
+    func querySnag(_ id: String?, reason: String?) -> Reply {
+        let wanted = (id ?? "").trimmingCharacters(in: CharacterSet(charactersIn: " []")).lowercased()
+        guard !wanted.isEmpty else { return .problem("Give the snag's id, from get_snags.") }
+        let words = JobSheet.oneLine(reason ?? "")
+        guard !words.isEmpty else { return .problem("Give the reason, so the owner can check it.") }
+        let matches = current().jobs.flatMap(\.round.rooms).flatMap(\.openSnags).filter { $0.id.uuidString.lowercased().hasPrefix(wanted) }
+        guard let snag = matches.first, matches.count == 1 else {
+            return .problem("\(wanted) isn't an open snag. Ids come from get_snags.")
+        }
+        do {
+            try inbox.add(Claim(snags: [snag.id], note: String(words.prefix(400)), kind: .query))
+        } catch {
+            return .problem("Couldn't tell Snag: \(error.localizedDescription)")
+        }
+        return Reply(text: "Queried: \(JobSheet.oneLine(snag.title)). It stays open in Snag, with your reason, until the owner rules. Leave the code for it as it is.")
+    }
+
     /// The prompt the owner pastes where their agent is.
     public static func prompt(job: String) -> String {
-        "Fix the open snags on the \"\(JobSheet.oneLine(job))\" job in Snag. Use the snag MCP server: get_snags for the list, get_screenshot to look at each screen before changing anything, then mark_fixed with the ids of the ones you fixed and a note of what you changed."
+        "Fix the open snags on the \"\(JobSheet.oneLine(job))\" job in Snag. Use the snag MCP server: get_snags for the list, get_screenshot to look at each screen before changing anything, then mark_fixed with the ids of the ones you fixed and a note of what you changed. If the code shows one is deliberate or shouldn't be changed, use query_snag with your reason instead of fixing or skipping it."
     }
 
     /// What to run so Claude Code, in every project on this Mac, can reach Snag.

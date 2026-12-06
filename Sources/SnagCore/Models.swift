@@ -46,13 +46,22 @@ public struct Snag: Codable, Identifiable, Equatable, Sendable {
     /// Set when a coding agent has said it fixed this, with what it says it changed (which may be
     /// nothing). The snag stays open until the owner, or a look again, agrees.
     public var claim: String?
+    /// Set when a coding agent doubts this is a snag, with its reason. The agent can only ask: the snag
+    /// stays open, and nothing is learned from it, until the owner rules.
+    public var query: String?
 
-    public init(id: UUID = UUID(), title: String, detail: String, severity: Severity, box: Box, status: SnagStatus = .open, claim: String? = nil) {
+    public init(id: UUID = UUID(), title: String, detail: String, severity: Severity, box: Box, status: SnagStatus = .open,
+                claim: String? = nil, query: String? = nil) {
         self.id = id; self.title = title; self.detail = detail
-        self.severity = severity; self.box = box; self.status = status; self.claim = claim
+        self.severity = severity; self.box = box; self.status = status; self.claim = claim; self.query = query
     }
 
-    enum CodingKeys: String, CodingKey { case id, title, detail, severity, box, status, claim }
+    enum CodingKeys: String, CodingKey { case id, title, detail, severity, box, status, claim, query }
+
+    /// Open, and an agent has asked whether it is a snag at all.
+    public var isQueried: Bool { status == .open && query != nil }
+    /// Open, and no agent has said anything about it: still to be dealt with.
+    public var isUntouched: Bool { status == .open && claim == nil && query == nil }
 
     /// Open, and an agent says it has fixed it.
     public var isClaimed: Bool { status == .open && claim != nil }
@@ -68,6 +77,7 @@ public struct Snag: Codable, Identifiable, Equatable, Sendable {
         severity = (try? c.decode(Severity.self, forKey: .severity)) ?? .minor
         status = (try? c.decode(SnagStatus.self, forKey: .status)) ?? .open
         claim = (try? c.decodeIfPresent(String.self, forKey: .claim)) ?? nil
+        query = (try? c.decodeIfPresent(String.self, forKey: .query)) ?? nil
     }
 }
 

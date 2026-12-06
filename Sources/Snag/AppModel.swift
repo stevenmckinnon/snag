@@ -540,10 +540,13 @@ final class AppModel: ObservableObject {
     }
 
     private func takeClaims() {
-        var noted = 0
-        for claim in inbox.drain() { noted += book.take(claim) }
-        guard noted > 0 else { return }
-        says = SnailLines.claimed(noted)
+        var fixed = 0, queried = 0
+        for claim in inbox.drain() {
+            let noted = book.take(claim)
+            if claim.kind == .query { queried += noted } else { fixed += noted }
+        }
+        guard fixed + queried > 0 else { return }
+        says = SnailLines.agentSaid(fixed: fixed, queried: queried)
     }
 
     // MARK: Deciding
@@ -554,7 +557,7 @@ final class AppModel: ObservableObject {
         notice = nil
         round.rooms[r].snags[s].status = status
         // Reopened by the owner: whatever an agent said about it no longer stands.
-        if status == .open { round.rooms[r].snags[s].claim = nil }
+        if status == .open { round.rooms[r].snags[s].claim = nil; round.rooms[r].snags[s].query = nil }
         if status == .notASnag, SampleScreen.isSample(round.rooms[r]) {
             // Trying it out on his sample: don't teach him anything from it.
             says = SnailLines.sampleNoted

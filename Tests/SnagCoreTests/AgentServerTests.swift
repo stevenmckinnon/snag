@@ -57,7 +57,7 @@ final class AgentServerTests: XCTestCase {
 
         XCTAssertNil(server.handle(line: #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#))
         let tools = (ask(server, "tools/list")["result"] as! [String: Any])["tools"] as! [[String: Any]]
-        XCTAssertEqual(tools.map { $0["name"] as! String }, ["list_jobs", "get_snags", "get_screenshot", "mark_fixed"])
+        XCTAssertEqual(tools.map { $0["name"] as! String }, ["list_jobs", "get_snags", "get_screenshot", "mark_fixed", "query_snag"])
         XCTAssertNotNil(ask(server, "nope")["error"])
         XCTAssertNotNil(ask(server, "tools/call", ["name": "nope"])["error"])
         XCTAssertTrue(server.handle(line: "not json")!.contains("-32700"))
@@ -138,6 +138,44 @@ final class AgentServerTests: XCTestCase {
         // A snag saved before claims existed still opens.
         let old = #"{"title":"t","box":{"x":0,"y":0,"w":1,"h":1}}"#
         XCTAssertNil(try JSONDecoder().decode(Snag.self, from: Data(old.utf8)).claim)
+    }
+
+    func testAnAgentCanQueryButNotDismiss() {
+        var (book, home, _) = book()
+        let server = server(book)
+        let id = AgentServer.short(home.snags[0].id)
+        let said = text(call(server, "query_snag", ["snag": id, "reason": "Offset matches the icon grid in tokens.ts"]))
+        XCTAssertTrue(said.hasPrefix("Queried: Button off centre."))
+
+        // It is off the to-do list and listed with its reason, so the next session doesn't argue it again.
+        let after = text(call(server, "get_snags", ["job": "Bin Man"]))
+        XCTAssertTrue(after.contains("## Already queried"))
+        XCTAssertTrue(after.contains("- [\(id)] Button off centre. Queried because: Offset matches the icon grid in tokens.ts"))
+        XCTAssertTrue(text(call(server, "list_jobs")).contains("1 open snag on 1 screen, 1 queried"))
+
+        // Taken in by the app, the snag is still open: only the owner can dismiss it.
+        let claim = ClaimInbox(folder: folder).drain()[0]
+        XCTAssertEqual(claim.kind, .query)
+        XCTAssertEqual(book.take(claim), 1)
+        var snag = book.room(home.id)!.snags[0]
+        XCTAssertEqual(snag.status, .open)
+        XCTAssertTrue(snag.isQueried)
+        XCTAssertFalse(snag.isUntouched)
+
+        // A later report that it was fixed after all replaces the query.
+        book.take(Claim(snags: [snag.id], note: "Moved it", kind: .fixed))
+        snag = book.room(home.id)!.snags[0]
+        XCTAssertTrue(snag.isClaimed)
+        XCTAssertFalse(snag.isQueried)
+
+        // No reason, or no such snag: refused.
+        for arguments in [["snag": id], ["snag": "ffffffff", "reason": "x"]] {
+            let reply = call(server, "query_snag", arguments)
+            XCTAssertEqual((reply["result"] as! [String: Any])["isError"] as? Bool, true)
+        }
+        // A claim written before queries existed reads as a fix.
+        let old = #"{"snags":[],"note":"n","at":0}"#
+        XCTAssertEqual(try? JSONDecoder().decode(Claim.self, from: Data(old.utf8)).kind, .fixed)
     }
 
     func testSetupLines() {

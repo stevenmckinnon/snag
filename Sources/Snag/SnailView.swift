@@ -111,8 +111,12 @@ enum SnailLines {
     static let noted = "Noted. Won't mention that sort of thing again."
     static let promptCopied = "Prompt's on your clipboard. Paste it where your agent is."
 
-    static func claimed(_ count: Int) -> String {
-        "Your agent says \(count == 1 ? "1 is" : "\(count) are") fixed. I'll believe it when I've looked again."
+    static func agentSaid(fixed: Int, queried: Int) -> String {
+        var parts: [String] = []
+        if fixed > 0 { parts.append("\(fixed == 1 ? "1 is" : "\(fixed) are") fixed") }
+        if queried > 0 { parts.append("\(queried == 1 ? "1 isn't a snag" : "\(queried) aren't snags")") }
+        let ending = queried == 0 ? "I'll believe it when I've looked again." : (fixed == 0 ? "Your call, not theirs." : "I'll look again; the rest is your call.")
+        return "Your agent says \(parts.joined(separator: " and ")). \(ending)"
     }
 
     static let copied = "Job sheet's on your clipboard. Hand it to whoever's fixing."
