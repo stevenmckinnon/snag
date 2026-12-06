@@ -1,0 +1,102 @@
+import SwiftUI
+
+/// The inspector: a snail in a white site hat, clipboard in tow. Slow, thorough, misses nothing.
+/// Drawn from a character grid so he stays crisp at any size.
+struct SnailView: View {
+    var pixel: CGFloat = 4
+
+    private static let art: [String] = [
+        "..............WWWW....",
+        ".............WWWWWW...",
+        "............wwwwwwww..",
+        ".....SSSSS....BBBB....",
+        "...SSSSSSSSS..BKBK....",
+        "..SSSssssSSSS.BBBB....",
+        ".SSSsSSSSsSSS.BBBB....",
+        ".SSsSSssSSsSS.BBB..CCC",
+        ".SSsSsSSsSsSSBBBB.cCCC",
+        ".SSsSSssSSsSSBBBB..CRC",
+        ".SSSsSSSSsSSBBBBB..CCC",
+        "..SSSssssSSBBBBBB.....",
+        "bBBBBBBBBBBBBBBBb.....",
+        ".bbbbbbbbbbbbbbb......",
+    ]
+
+    private static let palette: [Character: Color] = [
+        "S": Color(red: 0.80, green: 0.50, blue: 0.24),
+        "s": Color(red: 0.55, green: 0.31, blue: 0.14),
+        "B": Color(red: 0.95, green: 0.82, blue: 0.60),
+        "b": Color(red: 0.80, green: 0.66, blue: 0.45),
+        "W": Color.white,
+        "w": Color(red: 0.80, green: 0.84, blue: 0.90),
+        "K": Color(red: 0.10, green: 0.10, blue: 0.14),
+        "C": Color(red: 0.97, green: 0.95, blue: 0.90),
+        "c": Color(red: 0.60, green: 0.62, blue: 0.68),
+        "R": Theme.major,
+    ]
+
+    static var columns: Int { art.map(\.count).max() ?? 0 }
+    static var rows: Int { art.count }
+
+    var body: some View {
+        Canvas { context, _ in
+            for (row, line) in Self.art.enumerated() {
+                for (column, character) in line.enumerated() {
+                    guard let colour = Self.palette[character] else { continue }
+                    let rect = CGRect(x: CGFloat(column) * pixel, y: CGFloat(row) * pixel, width: pixel, height: pixel)
+                    context.fill(Path(rect), with: .color(colour))
+                }
+            }
+        }
+        .frame(width: CGFloat(Self.columns) * pixel, height: CGFloat(Self.rows) * pixel)
+        .accessibilityHidden(true)
+    }
+}
+
+/// What he says. Dry, brief, on your side.
+enum SnailLines {
+    static let welcome = "Morning. Show me round and I'll tell you what I'd send back."
+    static let sampleStart = "Morning. I've brought a screen of my own. Watch what I do with it."
+    static let sampleDone = "Four snags on mine. Now show me yours: watch a window, or add screens."
+    static let sampleNoted = "Noted. I'd remember that on a real screen."
+
+    static func inspecting(done: Int, of total: Int) -> String {
+        "Having a look. \(done) of \(total) done. Don't rush me."
+    }
+
+    static func found(_ count: Int, rooms: Int) -> String {
+        switch count {
+        case 0: return "Nothing. Either it's good or I need new glasses."
+        case 1: return "One snag. Could be worse. Usually is."
+        default: return "\(count) snags across \(rooms) \(rooms == 1 ? "screen" : "screens"). Stickers are on."
+        }
+    }
+
+    static let signedOff = "Signed off. Lovely job. I'll see myself out."
+
+    static func pickedUp(open: Int) -> String {
+        open == 0 ? "Back again. Nothing open from last time." : "Back again. \(open) still open from last time."
+    }
+
+    static func watching(_ app: String) -> String {
+        "I'm on \(app). Use it as normal and I'll look at each screen you land on."
+    }
+
+    static let stoppedWatching = "Stopped watching. The list is still here."
+    static let lookingAgain = "Having another look. Hold still."
+    static let differentScreen = "That's a different screen. Put the right one up and ask again."
+
+    static func rechecked(fixed: Int, left: Int) -> String {
+        switch (fixed, left) {
+        case (0, _): return "Had another look. Nothing's changed."
+        case (_, 0): return "All fixed on this one. Good."
+        default: return "\(fixed) fixed, \(left) still there."
+        }
+    }
+
+    static func handedOver(_ project: String) -> String {
+        "Opened Claude Code in \(project) with the job sheet."
+    }
+    static let noted = "Noted. Won't mention that sort of thing again."
+    static let copied = "Job sheet's on your clipboard. Hand it to whoever's fixing."
+}

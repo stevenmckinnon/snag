@@ -1,0 +1,310 @@
+import SwiftUI
+import SnagCore
+
+/// The snag list for the selected screen, on his clipboard.
+struct ClipboardView: View {
+    @ObservedObject var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 0) {
+            clip
+            VStack(alignment: .leading, spacing: 0) {
+                header
+                Divider().overlay(Theme.rule)
+                list
+                    .background(FormLines())
+                tally
+                Divider().overlay(Theme.rule)
+                footer
+            }
+            .background(Theme.paper)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
+            .overlay(alignment: .center) {
+                if model.signedOff {
+                    SignedOffStamp()
+                        .transition(reduceMotion ? .opacity : .scale(scale: 1.7).combined(with: .opacity))
+                }
+            }
+            .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.28, dampingFraction: 0.62), value: model.signedOff)
+        }
+    }
+
+    /// The metal clip at the top of the board.
+    private var clip: some View {
+        RoundedRectangle(cornerRadius: 4, style: .continuous)
+            .fill(LinearGradient(colors: [Theme.clipTop, Theme.clipBottom], startPoint: .top, endPoint: .bottom))
+            .frame(width: 96, height: 18)
+            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Color.black.opacity(0.25), lineWidth: 1))
+            .offset(y: 8)
+            .zIndex(1)
+            .accessibilityHidden(true)
+    }
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("SNAG LIST")
+                    .font(Theme.label(11, weight: .bold))
+                    .kerning(1.6)
+                    .foregroundStyle(Theme.inkDim)
+                Text(model.room.map { $0.screen ?? $0.label } ?? "No screen")
+                    .font(Theme.body(15, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                if let room = model.room, !room.openSnags.isEmpty {
+                    let busy = model.rechecking.contains(room.id)
+                    Button(busy ? "Looking again…" : "Look again") { model.recheck(room.id) }
+                        .buttonStyle(PaperButtonStyle(prominent: false, small: true))
+                        .disabled(busy || room.state != .done)
+                        .keyboardShortcut("r", modifiers: .command)
+                        .help("After a fix: he looks at this screen again and ticks off what's gone (⌘R)")
+                        .padding(.top, 4)
+                }
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 3) {
+                Text("OPEN, ALL SCREENS")
+                    .font(Theme.label(9, weight: .semibold))
+                    .kerning(1.0)
+                    .foregroundStyle(Theme.inkDim)
+                Text("\(model.round.openCount)")
+                    .font(Theme.label(18, weight: .bold))
+                    .foregroundStyle(allClear ? Theme.fixed : Theme.ink)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 20)
+        .padding(.bottom, 12)
+    }
+
+    @ViewBuilder private var list: some View {
+        if let room = model.room {
+            let shown = Array(room.snags.enumerated()).filter { $0.element.status != .notASnag }
+            if shown.isEmpty {
+                VStack(spacing: 6) {
+                    Text(emptyTitle(for: room))
+                        .font(Theme.body(14, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
+                    Text(emptyDetail(for: room))
+                        .font(Theme.body(12))
+                        .foregroundStyle(Theme.inkDim)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                Scroller {
+                    VStack(spacing: 0) {
+                        ForEach(shown, id: \.element.id) { index, snag in
+                            SnagRow(number: index + 1, snag: snag, selected: snag.id == model.selectedSnag,
+                                    select: { model.selectedSnag = snag.id },
+                                    mark: { model.mark(snag.id, in: room.id, as: $0) })
+                            Divider().overlay(Theme.rule)
+                        }
+                    }
+                }
+                .frame(maxHeight: .infinity)
+            }
+        } else {
+            Spacer()
+        }
+    }
+
+    /// How this screen stands, at the foot of the form.
+    @ViewBuilder private var tally: some View {
+        if let room = model.room, room.state == .done {
+            let live = room.snags.filter { $0.status != .notASnag }
+            if !live.isEmpty {
+                let open = live.filter { $0.status == .open }
+                HStack(spacing: 14) {
+                    Text("THIS SCREEN")
+                        .kerning(1.0)
+                        .foregroundStyle(Theme.inkDim)
+                    Spacer(minLength: 0)
+                    TallyMark(colour: Theme.major, count: open.filter { $0.severity == .major }.count, name: "major")
+                    TallyMark(colour: Theme.minor, count: open.filter { $0.severity == .minor }.count, name: "minor")
+                    TallyMark(colour: Theme.fixed, count: live.filter { $0.status == .fixed }.count, name: "fixed")
+                }
+                .font(Theme.label(10, weight: .semibold))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+                .background(Theme.paper)
+                .overlay(alignment: .top) { Rectangle().fill(Theme.rule).frame(height: 1) }
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    private func emptyTitle(for room: Room) -> String {
+        switch room.state {
+        case .waiting: return "Waiting his turn"
+        case .inspecting: return "Having a look"
+        case .failed: return "Couldn't inspect this one"
+        case .done: return "Nothing to send back"
+        }
+    }
+
+    private func emptyDetail(for room: Room) -> String {
+        switch room.state {
+        case .waiting: return "He does three screens at a time."
+        case .inspecting: return "Snags appear here as he finds them."
+        case .failed: return "The reason is under the screenshot, with Try again."
+        case .done: return "This screen passed."
+        }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 8) {
+            Button { model.copyJobSheet() } label: {
+                Image(systemName: "doc.on.doc").font(.system(size: 12, weight: .semibold)).frame(height: 15)
+            }
+            .buttonStyle(PaperButtonStyle(prominent: false))
+            .disabled(model.round.openCount == 0)
+            .help("Copy every open snag as Markdown")
+            .accessibilityLabel("Copy job sheet")
+
+            Button("Hand to Claude Code") { model.handToClaude() }
+                .buttonStyle(PaperButtonStyle(prominent: false))
+                .disabled(model.round.openCount == 0)
+                .help(handOverHelp)
+
+            Spacer(minLength: 4)
+
+            Button("Sign off") { model.signOff() }
+                .buttonStyle(PaperButtonStyle(prominent: true))
+                .disabled(!model.round.canSignOff || model.signedOff)
+                .help(model.round.canSignOff ? "Every screen inspected, nothing open" : "Sign off once every screen is inspected and no snags are open")
+        }
+        .padding(12)
+    }
+
+    /// Green only once every screen has been looked at and nothing is open, not while he's still looking.
+    private var allClear: Bool {
+        model.round.openCount == 0 && !model.round.rooms.isEmpty && model.round.inspectedCount == model.round.rooms.count
+    }
+
+    private var handOverHelp: String {
+        if let folder = Preferences.projectFolder {
+            let name = URL(fileURLWithPath: folder).lastPathComponent
+            guard Handoff.isFolder(folder) else {
+                return "The project folder \(name) isn't there any more. You choose it again first."
+            }
+            return "Opens Claude Code in \(name), in Terminal, with the open snags. Change the project in Settings."
+        }
+        return "Opens Claude Code in your project with the open snags. You choose the project folder first."
+    }
+}
+
+struct SnagRow: View {
+    var number: Int
+    var snag: Snag
+    var selected: Bool
+    var select: () -> Void
+    var mark: (SnagStatus) -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Sticker(number: number, colour: snag.status == .fixed ? Theme.fixed : Theme.sticker(snag.severity), size: 20, ticked: snag.status == .fixed)
+                .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(snag.title)
+                    .font(Theme.body(13, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .strikethrough(snag.status == .fixed, color: Theme.inkDim)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(snag.detail)
+                    .font(Theme.body(12))
+                    .foregroundStyle(Theme.inkDim)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 6) {
+                    if snag.status == .fixed {
+                        Button("Reopen") { mark(.open) }
+                    } else {
+                        Button("Fixed") { mark(.fixed) }
+                        Button("Not a snag") { mark(.notASnag) }
+                            .help("Dismiss it, and stop him raising this sort of thing")
+                    }
+                }
+                .buttonStyle(PaperButtonStyle(prominent: false, small: true))
+                .padding(.top, 2)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background(selected ? Theme.tape.opacity(0.14) : .clear)
+        // Written rows cover the form's lines; the blank part of the sheet keeps them.
+        .background(Theme.paper)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: select)
+    }
+}
+
+/// A dot and a count: "● 1 major".
+private struct TallyMark: View {
+    var colour: Color
+    var count: Int
+    var name: String
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle().fill(colour).frame(width: 7, height: 7)
+            Text("\(count) \(name)").foregroundStyle(count == 0 ? Theme.inkDim : Theme.ink)
+        }
+        .opacity(count == 0 ? 0.55 : 1)
+    }
+}
+
+/// The printed lines of a form, showing wherever nothing has been written.
+private struct FormLines: View {
+    var body: some View {
+        Canvas { context, size in
+            var lines = Path()
+            var y = Theme.formLineSpacing
+            while y < size.height {
+                lines.move(to: CGPoint(x: 16, y: y))
+                lines.addLine(to: CGPoint(x: size.width - 16, y: y))
+                y += Theme.formLineSpacing
+            }
+            context.stroke(lines, with: .color(Theme.formLine), lineWidth: 1)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+struct PaperButtonStyle: ButtonStyle {
+    var prominent: Bool
+    var small = false
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Theme.body(small ? 11 : 12, weight: .semibold))
+            .foregroundStyle(prominent ? Theme.paper : Theme.ink)
+            .padding(.horizontal, small ? 8 : 12)
+            .padding(.vertical, small ? 4 : 7)
+            .background(prominent ? Theme.ink : Theme.ink.opacity(configuration.isPressed ? 0.14 : 0.07),
+                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.38)
+            .contentShape(Rectangle())
+    }
+}
+
+struct SignedOffStamp: View {
+    var body: some View {
+        Text("SIGNED OFF")
+            .font(Theme.label(30, weight: .heavy))
+            .kerning(3)
+            .foregroundStyle(Theme.fixed)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.fixed, lineWidth: 4))
+            .rotationEffect(.degrees(-12))
+            .opacity(0.88)
+            .allowsHitTesting(false)
+            .accessibilityLabel("Signed off")
+    }
+}

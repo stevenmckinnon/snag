@@ -1,0 +1,625 @@
+import AppKit
+import SwiftUI
+import SnagCore
+
+@MainActor
+final class AppModel: ObservableObject {
+    @Published var round = WalkRound() {
+        didSet { if round != oldValue { store.save(round) } }
+    }
+    @Published var selectedRoom: Room.ID?
+    @Published var selectedSnag: Snag.ID?
+    @Published var says = SnailLines.welcome
+    /// Something went wrong. Shown in place of what he says until the next action or until dismissed.
+    @Published var problem: String?
+    /// A plain note about what just happened (files left out, screenshots gone since last time).
+    @Published var notice: String?
+    /// Screens being looked at a second time.
+    @Published var rechecking: Set<Room.ID> = []
+
+    /// Kept with the walk-round, so it survives a relaunch, and dropped as soon as anything reopens.
+    var signedOff: Bool { round.isSignedOff }
+
+    let watcher = Watcher()
+    private var perch: PerchPanel?
+    /// The watcher numbers its screens from 0; this is the room each one became.
+    private var watchedRooms: [Room.ID] = []
+    /// The screen that's on the watched window right now.
+    private var currentWatched: Room.ID?
+
+    let notSnags: NotSnagStore
+    let taste: TasteStore
+    private let store: WalkRoundStore
+    private var inspection: Task<Void, Never>?
+    /// Bumped by Start over, so a run that's winding down can't touch the new walk-round.
+    private var inspectionRun = 0
+    private var recheckTasks: [Room.ID: Task<Void, Never>] = [:]
+    /// How many screenshots Claude looks at at once.
+    private let width = 3
+    /// The longest one Claude Code call may take before he gives up on it.
+    nonisolated static let callTimeLimit: Double = 180
+
+    init(notSnags: NotSnagStore = NotSnagStore(), store: WalkRoundStore = WalkRoundStore(),
+         taste: TasteStore = TasteStore(), restore: Bool = true) {
+        self.notSnags = notSnags
+        self.store = store
+        self.taste = taste
+        if restore {
+            let saved = store.restore()
+            if let round = saved.round {
+                self.round = round
+                selectedRoom = round.rooms.first?.id
+                says = SnailLines.pickedUp(open: round.openCount)
+            }
+            notice = Self.restoreNotice(saved)
+            // `didSet` doesn't run in init: save the trimmed walk-round now, or the same screenshots
+            // are reported gone at every launch.
+            if !saved.missing.isEmpty { store.save(self.round) }
+        }
+        if ClaudeCLI.locate() == nil {
+            problem = ClaudeCLI.Failure.notInstalled.localizedDescription
+        }
+        // A first visit: he shows what he does on a screen of his own before asking for anything.
+        if restore, round.rooms.isEmpty, !Preferences.welcomed {
+            Preferences.welcomed = true
+            showSample()
+        }
+        watcher.onNewScreen = { [weak self] url in self?.watcherSaw(url) }
+        watcher.onRevisit = { [weak self] index in self?.watcherReturned(to: index) }
+        watcher.takenNames = { [weak self] in Set(self?.round.rooms.map(\.label) ?? []) }
+        watcher.onStop = { [weak self] reason in
+            self?.currentWatched = nil
+            self?.says = reason ?? SnailLines.stoppedWatching
+        }
+    }
+
+    private static func restoreNotice(_ saved: WalkRoundStore.Restored) -> String? {
+        if saved.keptAside != nil {
+            return "Last time's walk-round couldn't be read, so this is a fresh one. The old file is kept in Snag's folder in Application Support."
+        }
+        switch saved.missing.count {
+        case 0: return nil
+        case 1: return "\(URL(fileURLWithPath: saved.missing[0]).lastPathComponent) has gone since last time, so it's off the walk-round."
+        default: return "\(saved.missing.count) screenshots have gone since last time, so they're off the walk-round."
+        }
+    }
+
+    var room: Room? {
+        round.rooms.first { $0.id == selectedRoom }
+    }
+
+    /// The message in the speech bubble is out of date once the owner does something else.
+    private func clearMessages() {
+        problem = nil
+        notice = nil
+    }
+
+    func dismissMessage() {
+        clearMessages()
+    }
+
+    // MARK: Adding screens
+
+    /// Screens from the watcher, the web capture and the simulators: added as they are.
+    @discardableResult
+    func add(_ urls: [URL]) -> [Room.ID] {
+        apply(round.plan(adding: ImageFiles.gather(from: urls)))
+    }
+
+    /// Files and folders the owner chose or dropped. Folders are searched off the main thread; anything
+    /// left out (not a screenshot, already here, over the limit for one go) is said plainly.
+    func addPicked(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        clearMessages()
+        Task {
+            let intake = await Task.detached { ImageFiles.gather(from: urls) }.value
+            let plan = round.plan(adding: intake, limit: Preferences.screenLimit)
+            apply(plan)
+            notice = plan.message
+        }
+    }
+
+    /// Screenshots from a web capture: held to the same limit for one go as chosen files, since one
+    /// press with the sitemap on can take hundreds. Returns the plain note on what was held back, if any.
+    @discardableResult
+    func addWebCaptures(_ urls: [URL]) -> String? {
+        clearMessages()
+        let plan = round.plan(adding: ImageFiles.gather(from: urls), limit: Preferences.screenLimit)
+        apply(plan)
+        let folder = urls.first?.deletingLastPathComponent()
+        let next = folder.map { _ in "The rest are saved beside them (right-click one › Show in Finder): add that folder for the next \(min(plan.limit ?? 0, plan.overLimit))." }
+        notice = plan.message(next: next)
+        return notice
+    }
+
+    @discardableResult
+    private func apply(_ plan: AddPlan) -> [Room.ID] {
+        guard !plan.paths.isEmpty else { return [] }
+        // The owner's own screens have arrived: his sample has done its job.
+        putSampleAway()
+        let rooms = plan.paths.map { Room(imagePath: $0) }
+        round.rooms += rooms
+        round.signedOffAt = nil
+        if selectedRoom == nil { selectedRoom = round.rooms.first?.id }
+        inspect()
+        return rooms.map(\.id)
+    }
+
+    // MARK: The sample screen
+
+    private var sampleShow: Task<Void, Never>?
+
+    var isShowingSample: Bool { round.rooms.contains(where: SampleScreen.isSample) }
+
+    /// Put his sample screen on the walk-round and let the owner watch him snag it. Nothing is sent to
+    /// Claude Code: the screen and its faults are his own.
+    func showSample() {
+        sampleShow?.cancel()
+        putSampleAway()
+        guard let path = try? SampleScreen.write() else { return }
+        ImageCache.forget(path)
+        let room = Room(imagePath: path, screen: SampleScreen.screen, state: .inspecting)
+        round.rooms.insert(room, at: 0)
+        selectedRoom = room.id
+        selectedSnag = nil
+        let missing = problem
+        problem = nil
+        notice = nil
+        says = SnailLines.sampleStart
+        sampleShow = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.4))
+            for snag in SampleScreen.snags {
+                guard !Task.isCancelled, let self, let index = self.round.rooms.firstIndex(where: { $0.id == room.id }) else { return }
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.55)) {
+                    self.round.rooms[index].snags.append(snag)
+                    self.selectedSnag = snag.id
+                }
+                try? await Task.sleep(for: .seconds(0.9))
+            }
+            guard !Task.isCancelled, let self, let index = self.round.rooms.firstIndex(where: { $0.id == room.id }) else { return }
+            self.round.rooms[index].state = .done
+            self.selectedSnag = nil
+            self.says = SnailLines.sampleDone
+            // Held back so it didn't talk over him.
+            if let missing { self.problem = missing }
+        }
+    }
+
+    private func putSampleAway() {
+        sampleShow?.cancel()
+        for room in round.rooms where SampleScreen.isSample(room) { ImageCache.forget(room.imagePath) }
+        round.rooms.removeAll(where: SampleScreen.isSample)
+        if let selectedRoom, !round.rooms.contains(where: { $0.id == selectedRoom }) {
+            self.selectedRoom = round.rooms.first?.id
+            selectedSnag = nil
+        }
+    }
+
+    /// The walk-round without his sample: what's really the owner's to copy or hand over.
+    private var ownRound: WalkRound {
+        var own = round
+        own.rooms.removeAll(where: SampleScreen.isSample)
+        return own
+    }
+
+    func choose() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [.image, .folder]
+        panel.prompt = "Show him round"
+        if panel.runModal() == .OK { addPicked(panel.urls) }
+    }
+
+    func captureSimulators() {
+        clearMessages()
+        Task {
+            do {
+                let shots = try await Task.detached { try SimulatorCapture.captureBooted() }.value
+                add(shots)
+            } catch {
+                problem = error.localizedDescription
+            }
+        }
+    }
+
+    func remove(_ id: Room.ID) {
+        recheckTasks[id]?.cancel()
+        if let path = round.rooms.first(where: { $0.id == id })?.imagePath { ImageCache.forget(path) }
+        round.rooms.removeAll { $0.id == id }
+        if selectedRoom == id {
+            selectedRoom = round.rooms.first?.id
+            selectedSnag = nil
+        }
+        if round.rooms.isEmpty {
+            says = SnailLines.welcome
+            clearMessages()
+        }
+    }
+
+    func startOver() {
+        inspection?.cancel()
+        inspection = nil
+        inspectionRun += 1
+        recheckTasks.values.forEach { $0.cancel() }
+        recheckTasks = [:]
+        rechecking = []
+        watcher.stop()
+        watchedRooms = []
+        round = WalkRound()
+        selectedRoom = nil
+        selectedSnag = nil
+        notice = nil
+        problem = ClaudeCLI.locate() == nil ? ClaudeCLI.Failure.notInstalled.localizedDescription : nil
+        says = SnailLines.welcome
+    }
+
+    // MARK: Inspecting
+
+    func inspect() {
+        guard inspection == nil, round.rooms.contains(where: { $0.state == .waiting }) else { return }
+        problem = nil
+        inspectionRun += 1
+        let run = inspectionRun
+        inspection = Task { [weak self] in
+            await self?.runInspection()
+            guard let self, self.inspectionRun == run else { return }
+            self.inspection = nil
+            // Screens added or retried while the last ones were finishing.
+            self.inspect()
+        }
+    }
+
+    private func runInspection() async {
+        await withTaskGroup(of: (Room.ID, Result<ClaudeCLI.Reply, Error>).self) { group in
+            var running = 0
+            while running < width, let next = claimNextWaiting() {
+                let rubric = currentRubric(), model = Preferences.model
+                group.addTask { await Self.look(at: next, rubric: rubric, model: model) }
+                running += 1
+            }
+            updateLine()
+            for await (id, result) in group {
+                running -= 1
+                if Task.isCancelled { group.cancelAll(); break }
+                if let index = round.rooms.firstIndex(where: { $0.id == id }) {
+                    switch result {
+                    case .success(let reply): round.rooms[index].take(reply)
+                    case .failure(let error):
+                        let failure = CallProblem(error) ?? CallProblem(message: WalkRoundStore.interrupted, stopsTheRest: false)
+                        round.rooms[index].state = .failed(failure.message)
+                        problem = failure.message
+                        if failure.stopsTheRest { failWaiting(failure.message) }
+                    }
+                }
+                reflectWatched()
+                while running < width, let next = claimNextWaiting() {
+                    let rubric = currentRubric(), model = Preferences.model
+                    group.addTask { await Self.look(at: next, rubric: rubric, model: model) }
+                    running += 1
+                }
+                updateLine()
+            }
+        }
+        updateLine()
+    }
+
+    /// Read afresh for every screen, so a change in Settings counts from the next screen he starts on.
+    private func currentRubric() -> Rubric {
+        Rubric(taste: taste.load(), notSnags: notSnags.load())
+    }
+
+    /// Claude Code can't run at all (not installed, signed out): don't make a doomed call for every
+    /// screen still waiting. They show the same message and come back with Try again.
+    private func failWaiting(_ message: String) {
+        for index in round.rooms.indices where round.rooms[index].state == .waiting {
+            round.rooms[index].state = .failed(message)
+        }
+    }
+
+    /// The next screen nobody has started on, marked as being looked at.
+    private func claimNextWaiting() -> (id: Room.ID, path: String)? {
+        guard let index = round.rooms.firstIndex(where: { $0.state == .waiting }) else { return nil }
+        round.rooms[index].state = .inspecting
+        return (round.rooms[index].id, round.rooms[index].imagePath)
+    }
+
+    private nonisolated static func look(at room: (id: Room.ID, path: String), rubric: Rubric, model: String?) async -> (Room.ID, Result<ClaudeCLI.Reply, Error>) {
+        do {
+            let reply = try await ImageFiles.withReadableCopy(of: room.path) { path in
+                try await TimeLimit.run(seconds: callTimeLimit) {
+                    try await ClaudeCLI.inspect(imagePath: path, rubric: rubric, model: model)
+                }
+            }
+            return (room.id, .success(reply))
+        } catch {
+            return (room.id, .failure(error))
+        }
+    }
+
+    func retry(_ id: Room.ID) {
+        clearMessages()
+        reset(id)
+        inspect()
+    }
+
+    /// Every screen that couldn't be inspected, again.
+    func retryFailed() {
+        clearMessages()
+        for room in round.rooms where room.hasFailed { reset(room.id) }
+        inspect()
+    }
+
+    private func reset(_ id: Room.ID) {
+        guard let index = round.rooms.firstIndex(where: { $0.id == id }),
+              round.rooms[index].state != .inspecting, !rechecking.contains(id) else { return }
+        round.rooms[index].state = .waiting
+        round.rooms[index].snags = []
+        round.signedOffAt = nil
+    }
+
+    private func updateLine() {
+        let total = round.rooms.count
+        if round.isInspecting {
+            says = SnailLines.inspecting(done: round.inspectedCount, of: total)
+        } else if total > 0 {
+            says = SnailLines.found(round.openCount, rooms: round.rooms.filter { !$0.openSnags.isEmpty }.count)
+        }
+    }
+
+    // MARK: Watching a window
+
+    func startWatching(_ entry: WindowList.Entry) {
+        problem = nil
+        watchedRooms = []
+        currentWatched = nil
+        watcher.screenLimit = Preferences.screenLimit
+        if perch == nil {
+            let panel = PerchPanel(watcher: watcher)
+            panel.onClick = { [weak self] in self?.comeForward() }
+            perch = panel
+        }
+        watcher.start(window: entry)
+        says = SnailLines.watching(entry.app)
+    }
+
+    func stopWatching() {
+        watcher.stop()
+    }
+
+    private func watcherSaw(_ url: URL) {
+        guard let id = add([url]).first else { return }
+        watchedRooms.append(id)
+        currentWatched = id
+        selectedRoom = id
+        selectedSnag = nil
+        watcher.markLooking()
+    }
+
+    private func watcherReturned(to index: Int) {
+        guard watchedRooms.indices.contains(index) else { return }
+        currentWatched = watchedRooms[index]
+        if round.rooms.contains(where: { $0.id == currentWatched }) {
+            selectedRoom = currentWatched
+            selectedSnag = nil
+        }
+        reflectWatched()
+    }
+
+    /// Show on the perch how the screen that's up right now came out.
+    private func reflectWatched() {
+        guard watcher.window != nil, let room = round.rooms.first(where: { $0.id == currentWatched }) else { return }
+        switch room.state {
+        case .waiting, .inspecting: watcher.markLooking()
+        case .done: watcher.markResult(open: room.openSnags.count, major: room.openSnags.contains { $0.severity == .major })
+        case .failed: break
+        }
+    }
+
+    private func comeForward() {
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
+        if let currentWatched, round.rooms.contains(where: { $0.id == currentWatched }) {
+            selectedRoom = currentWatched
+        }
+    }
+
+    // MARK: Deciding
+
+    func mark(_ snagID: Snag.ID, in roomID: Room.ID, as status: SnagStatus) {
+        guard let r = round.rooms.firstIndex(where: { $0.id == roomID }),
+              let s = round.rooms[r].snags.firstIndex(where: { $0.id == snagID }) else { return }
+        notice = nil
+        round.rooms[r].snags[s].status = status
+        if status == .notASnag, SampleScreen.isSample(round.rooms[r]) {
+            // Trying it out on his sample: don't teach him anything from it.
+            says = SnailLines.sampleNoted
+        } else if status == .notASnag {
+            do {
+                try notSnags.add(round.rooms[r].snags[s])
+                says = SnailLines.noted
+            } catch {
+                problem = "Couldn't save that to the \"not a snag\" list, so he may raise it again: \(error.localizedDescription)"
+            }
+        }
+        if status != .open, selectedSnag == snagID { selectedSnag = nil }
+        if status == .open { round.signedOffAt = nil }
+        reflectWatched()
+    }
+
+    /// Look at a screen again and tick off what's been fixed. If it's the screen on the watched window,
+    /// take a new capture of it first; otherwise re-read the same file.
+    func recheck(_ roomID: Room.ID) {
+        guard let index = round.rooms.firstIndex(where: { $0.id == roomID }), !rechecking.contains(roomID),
+              round.rooms[index].state == .done else { return }
+        let open = round.rooms[index].openSnags
+        guard !open.isEmpty else { return }
+        clearMessages()
+        let screen = round.rooms[index].screen
+        let oldPath = round.rooms[index].imagePath
+        let liveWindow = (roomID == currentWatched) ? watcher.window : nil
+        if liveWindow == nil, !FileManager.default.fileExists(atPath: oldPath) {
+            problem = "The screenshot for this screen isn't there any more, so he can't look again. Add a new screenshot of it."
+            return
+        }
+        rechecking.insert(roomID)
+        says = SnailLines.lookingAgain
+        let model = Preferences.model
+        recheckTasks[roomID] = Task {
+            var fresh: URL?
+            defer {
+                rechecking.remove(roomID)
+                recheckTasks[roomID] = nil
+            }
+            do {
+                var path = oldPath
+                if let liveWindow {
+                    let image = try await WindowCapture.capture(windowID: liveWindow.id)
+                    try Task.checkCancellation()
+                    let file = URL(fileURLWithPath: Recheck.capturePath(replacing: oldPath, stamp: Int(Date().timeIntervalSince1970)))
+                    try WindowCapture.writePNG(image, to: file)
+                    fresh = file
+                    try Task.checkCancellation()
+                    path = file.path
+                } else {
+                    // The owner may have saved a new version over the same file.
+                    ImageCache.forget(oldPath)
+                }
+                let answer = try await ImageFiles.withReadableCopy(of: path) { readable in
+                    try await TimeLimit.run(seconds: Self.callTimeLimit) {
+                        try await Recheck.ask(imagePath: readable, screen: screen, snags: open, model: model)
+                    }
+                }
+                try Task.checkCancellation()
+                // Removed, or inspected afresh, while he was looking: this answer is about something else now.
+                guard let now = round.rooms.firstIndex(where: { $0.id == roomID }),
+                      round.rooms[now].stillMatches(asked: open.map(\.id)) else {
+                    Self.discard(fresh)
+                    return
+                }
+                guard answer.sameScreen else {
+                    Self.discard(fresh)
+                    says = SnailLines.differentScreen
+                    return
+                }
+                if let fresh {
+                    round.rooms[now].imagePath = fresh.path
+                    ImageCache.forget(oldPath)
+                    if fresh.path != oldPath, Recheck.isOwnRecapture(oldPath) { try? FileManager.default.removeItem(atPath: oldPath) }
+                }
+                let ticked = round.rooms[now].apply(answer, asked: open.map(\.id))
+                says = SnailLines.rechecked(fixed: ticked, left: round.rooms[now].openSnags.count)
+                reflectWatched()
+            } catch {
+                Self.discard(fresh)
+                if let failure = CallProblem(error) { problem = failure.message }
+            }
+        }
+    }
+
+    /// A fresh capture that won't be used.
+    private static func discard(_ file: URL?) {
+        if let file { try? FileManager.default.removeItem(at: file) }
+    }
+
+    func copyJobSheet() {
+        clearMessages()
+        guard ownRound.openCount > 0 else {
+            notice = isShowingSample ? "Those are on his sample screen. Show him your app and there'll be a job sheet to copy." : "Nothing open to copy."
+            return
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(JobSheet.markdown(for: ownRound), forType: .string)
+        says = SnailLines.copied
+    }
+
+    /// Open Claude Code in the project these screens belong to, with the open snags as its first message.
+    func handToClaude() {
+        clearMessages()
+        guard ownRound.openCount > 0 else {
+            notice = isShowingSample ? "Those are on his sample screen. Show him your app and he'll hand its snags to Claude Code." : "Nothing open to hand over."
+            return
+        }
+        var folder = Preferences.projectFolder
+        if let chosen = folder, !Handoff.isFolder(chosen) {
+            folder = chooseProject(gone: chosen)
+        } else if folder == nil {
+            folder = chooseProject()
+        }
+        guard let folder else { return }
+        do {
+            let command = try Handoff.prepare(round: round, projectFolder: folder, claude: ClaudeCLI.locate())
+            guard NSWorkspace.shared.open(command) else {
+                problem = "Couldn't open Terminal. The hand-over is ready at \(command.path); open it from Finder."
+                return
+            }
+            says = SnailLines.handedOver(URL(fileURLWithPath: folder).lastPathComponent)
+        } catch {
+            problem = "Couldn't write the job sheet: \(error.localizedDescription)"
+        }
+    }
+
+    /// `gone` is the project folder that was chosen before and has since been moved or deleted.
+    @discardableResult
+    func chooseProject(gone: String? = nil) -> String? {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = false
+        if let gone {
+            panel.message = "The project folder \(URL(fileURLWithPath: gone).lastPathComponent) isn't there any more. Choose the project these screens come from. Claude Code opens there."
+        } else {
+            panel.message = "Choose the project folder these screens come from. Claude Code opens there."
+        }
+        if let previous = Preferences.projectFolder.map({ URL(fileURLWithPath: $0) }) {
+            let parent = previous.deletingLastPathComponent()
+            if Handoff.isFolder(parent.path) { panel.directoryURL = parent }
+        }
+        panel.prompt = "Use this project"
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        Preferences.projectFolder = url.path
+        objectWillChange.send()
+        return url.path
+    }
+
+    func signOff() {
+        guard round.canSignOff else { return }
+        clearMessages()
+        round.signedOffAt = Date()
+        says = SnailLines.signedOff
+    }
+}
+
+/// Small settings, kept in the app's defaults.
+enum Preferences {
+    private static let defaults = UserDefaults.standard
+
+    /// Whether he's already shown his sample screen on a first visit.
+    static var welcomed: Bool {
+        get { defaults.bool(forKey: "welcomed") }
+        set { defaults.set(newValue, forKey: "welcomed") }
+    }
+
+    /// A Claude Code model alias ("sonnet", "opus", "haiku"), or nil for Claude Code's own choice.
+    static var model: String? {
+        get { defaults.string(forKey: "model").flatMap { $0.isEmpty ? nil : $0 } }
+        set { defaults.set(newValue ?? "", forKey: "model") }
+    }
+
+    static let screenLimitRange = 1...500
+
+    /// New screens he'll inspect in one watch before pausing, and the most added from files in one go.
+    static var screenLimit: Int {
+        get {
+            let value = defaults.integer(forKey: "screenLimit")
+            return value > 0 ? min(max(value, screenLimitRange.lowerBound), screenLimitRange.upperBound) : 40
+        }
+        set { defaults.set(newValue, forKey: "screenLimit") }
+    }
+
+    static var projectFolder: String? {
+        get { defaults.string(forKey: "projectFolder").flatMap { $0.isEmpty ? nil : $0 } }
+        set { defaults.set(newValue ?? "", forKey: "projectFolder") }
+    }
+}

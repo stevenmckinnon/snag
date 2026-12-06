@@ -1,0 +1,30 @@
+# Working on Snag
+
+Native macOS app, SwiftUI, SwiftPM, macOS 14+. No third-party dependencies.
+
+- `Sources/SnagCore`: logic only (models, prompts, the Claude Code call, re-check, scorecard, sitemap,
+  change detection, stores, hand-over). No SwiftUI. Everything here is tested; add a test with any change.
+- `Sources/Snag`: the window, settings, web capture and dev commands. `Sources/Snag/Watch`: watching a
+  window and the perch. `Theme.swift` holds every colour and font; don't add colours elsewhere.
+
+## Check your work
+
+- `swift test`
+- Any run of the app or a dev command: set `SNAG_SUPPORT_DIR` to a scratch folder, so the owner's
+  walk-round, lists and sign-ins are never touched.
+- Look at what you changed. Every view has an offline render (see the README's developer commands);
+  run it and open the PNG. Scroll views are swapped for stacks in these renders (`Scroller`).
+- `--inspect`, `--recheck` and `--scorecard` make real Claude Code calls on the owner's account. One
+  screen is cheap; a scorecard run is about 40 calls, so ask first.
+- Changing `Rubric.defaultTaste` or the prompt? Run the scorecard before and after and report both.
+  One run of noise is unmeasured, so a change of one or two cases proves little.
+
+## Rules
+
+- Claude only ever reads the screenshot. Don't widen `ClaudeCLI.arguments` (tools, settings, MCP) without
+  the owner saying so; the tests guard it. Snag never edits the owner's code: "Hand to Claude Code"
+  opens an ordinary Claude Code session in Terminal that the owner supervises.
+- The owner's screenshots, scorecard cases and walk-round live in `~/Library/Application Support/Snag`,
+  never in the repository.
+- Nothing is committed, pushed or released without the owner's yes.
+- The inspector's voice is dry and brief (`SnailLines`). Interface copy is plain: say what happens.
