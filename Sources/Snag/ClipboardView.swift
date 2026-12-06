@@ -68,6 +68,9 @@ struct ClipboardView: View {
                             .help("Tell him about a fault on this screen he didn't raise. It's kept to mark him against when his rules change.")
                     }
                     .buttonStyle(PaperButtonStyle(prominent: false, small: true))
+                    // Each on one line at its own width: "Looking again…" is longer than "Look again".
+                    .lineLimit(1)
+                    .fixedSize()
                     .padding(.top, 4)
                 }
             }
@@ -165,6 +168,29 @@ struct ClipboardView: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 7) {
+            if model.claimedCount > 0 {
+                let rooms = model.claimedRoomCount
+                HStack(spacing: 6) {
+                    Label("Agent says \(model.claimedCount) fixed", systemImage: "wrench.and.screwdriver")
+                        .font(Theme.body(12, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Button(model.checkingClaims ? "Checking…" : "Check them") { model.checkClaims() }
+                        .fixedSize()
+                        .disabled(model.checkingClaims)
+                        .help("He looks again at the \(rooms == 1 ? "screen" : "\(rooms) screens") with a reported fix and ticks off what's gone. A web page is loaded afresh from the job's local address. \(rooms == 1 ? "One Claude Code call" : "\(rooms) Claude Code calls"), \(WebShot.costEstimate(screens: rooms)).")
+                    Button("Accept all") { model.acceptClaims() }
+                        .fixedSize()
+                        .disabled(model.checkingClaims)
+                        .help("Tick them all off on the agent's word, without looking")
+                }
+                .buttonStyle(PaperButtonStyle(prominent: false, small: true))
+                .lineLimit(1)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(Theme.fixed.opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            }
             HStack(spacing: 6) {
                 Button { model.copyJobSheet() } label: {
                     HStack(spacing: 5) {
@@ -265,23 +291,12 @@ struct SnagRow: View {
                     .foregroundStyle(Theme.inkDim)
                     .fixedSize(horizontal: false, vertical: true)
                 if snag.isClaimed {
-                    Label(snag.claim?.isEmpty == false ? "Agent says fixed: \(snag.claim!)" : "Agent says fixed", systemImage: "wrench.and.screwdriver")
-                        .font(Theme.body(11, weight: .medium))
-                        .foregroundStyle(Theme.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 4)
-                        .background(Theme.fixed.opacity(0.18), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    AgentNote(text: snag.claim?.isEmpty == false ? "Agent says fixed: \(snag.claim!)" : "Agent says fixed",
+                              icon: "wrench.and.screwdriver", tint: Theme.fixed.opacity(0.18))
                         .help("Reported through Snag's MCP server. Look again to check it.")
                 }
                 if snag.isQueried {
-                    Label("Agent queries this: \(snag.query ?? "")", systemImage: "questionmark.bubble")
-                        .font(Theme.body(11, weight: .medium))
-                        .foregroundStyle(Theme.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 4)
-                        .background(Theme.minor.opacity(0.2), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    AgentNote(text: "Agent queries this: \(snag.query ?? "")", icon: "questionmark.bubble", tint: Theme.minor.opacity(0.2))
                         .help("Your agent doubts this is a snag. \"Not a snag\" agrees and teaches the inspector; \"Still a snag\" puts it back on the agent's list.")
                 }
                 HStack(spacing: 6) {
@@ -306,6 +321,36 @@ struct SnagRow: View {
         .background(Theme.paper)
         .contentShape(Rectangle())
         .onTapGesture(perform: select)
+    }
+}
+
+/// What an agent said about a snag. A long note shows its first lines until it's asked for.
+private struct AgentNote: View {
+    var text: String
+    var icon: String
+    var tint: Color
+    @State private var expanded = false
+
+    private var long: Bool { text.count > 150 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Label(text, systemImage: icon)
+                .font(Theme.body(11, weight: .medium))
+                .foregroundStyle(Theme.ink)
+                .lineLimit(long && !expanded ? 3 : nil)
+                .fixedSize(horizontal: false, vertical: true)
+            if long {
+                Button(expanded ? "Less" : "More") { expanded.toggle() }
+                    .buttonStyle(.plain)
+                    .font(Theme.body(11, weight: .semibold))
+                    .foregroundStyle(Theme.inkDim)
+                    .padding(.leading, 22)
+            }
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 4)
+        .background(tint, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
     }
 }
 

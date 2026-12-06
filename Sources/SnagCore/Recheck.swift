@@ -58,6 +58,18 @@ public extension Room {
 }
 
 public extension Room {
+    /// After a look again: an agent's "fixed" on a snag that is still open no longer stands. Returns how many.
+    mutating func withdrawClaims(among asked: [Snag.ID]) -> Int {
+        var withdrawn = 0
+        for index in snags.indices where asked.contains(snags[index].id) && snags[index].isClaimed {
+            snags[index].claim = nil
+            withdrawn += 1
+        }
+        return withdrawn
+    }
+}
+
+public extension Room {
     /// Whether a re-check answer still fits this room: it's still inspected and still holds every snag that
     /// was asked about. Not if it was inspected afresh (Try again) while the re-check was out.
     func stillMatches(asked: [Snag.ID]) -> Bool {

@@ -159,7 +159,7 @@ enum DevWeb {
             ForEach(Array(states.enumerated()), id: \.offset) { _, state in
                 WebCaptureSheet(address: "usedashbar.com", progress: state.progress, problem: state.problem,
                                 appearance: state.everything ? .both : .dark, wholePage: state.everything, everyPage: state.everything,
-                                onCaptured: { _, _ in nil }, dismiss: {})
+                                onCaptured: { _, _, _ in nil }, dismiss: {})
                     .clipShape(paper)
                     .background(paper.fill(Theme.paper).shadow(color: .black.opacity(0.35), radius: 12, y: 6))
             }

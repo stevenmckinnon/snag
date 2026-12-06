@@ -96,12 +96,17 @@ public struct Room: Codable, Identifiable, Equatable, Sendable {
     public var screen: String?
     public var snags: [Snag]
     public var state: State
+    /// Set on a web capture: where it came from, so a look again can take the same view afresh.
+    public var web: WebOrigin?
 
-    public init(id: UUID = UUID(), imagePath: String, screen: String? = nil, snags: [Snag] = [], state: State = .waiting) {
-        self.id = id; self.imagePath = imagePath; self.screen = screen; self.snags = snags; self.state = state
+    public init(id: UUID = UUID(), imagePath: String, screen: String? = nil, snags: [Snag] = [], state: State = .waiting, web: WebOrigin? = nil) {
+        self.id = id; self.imagePath = imagePath; self.screen = screen; self.snags = snags; self.state = state; self.web = web
     }
 
-    enum CodingKeys: String, CodingKey { case id, imagePath, screen, snags, state }
+    enum CodingKeys: String, CodingKey { case id, imagePath, screen, snags, state, web }
+
+    /// Where this screen can be captured again from: what was kept, or what its label gives away.
+    public var webOrigin: WebOrigin? { web ?? WebOrigin(label: label) }
 
     /// Forgiving: only the screenshot's path is required. A snag that can't be read is left out; a state
     /// that can't be read comes back as waiting (and the store turns that into "not inspected").
@@ -112,6 +117,7 @@ public struct Room: Codable, Identifiable, Equatable, Sendable {
         screen = (try? c.decodeIfPresent(String.self, forKey: .screen)) ?? nil
         snags = ((try? c.decode([Lossy<Snag>].self, forKey: .snags)) ?? []).compactMap(\.value)
         state = (try? c.decode(State.self, forKey: .state)) ?? .waiting
+        web = (try? c.decodeIfPresent(WebOrigin.self, forKey: .web)) ?? nil
     }
 
     public var label: String {

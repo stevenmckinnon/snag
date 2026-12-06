@@ -48,7 +48,7 @@ struct ContentView: View {
             return true
         }
         .sheet(isPresented: $capturingWeb) {
-            WebCaptureSheet(onCaptured: { model.addWebCaptures($0, site: $1) }, dismiss: { capturingWeb = false })
+            WebCaptureSheet(onCaptured: { model.addWebCaptures($0, site: $1, origins: $2) }, dismiss: { capturingWeb = false })
         }
         .sheet(isPresented: $pickingWindow) {
             WindowPickerSheet(onPick: { entry in
@@ -575,6 +575,10 @@ struct JobRow: View {
         Button(job.projectFolder == nil ? "Choose project folder…" : "Change project folder…", systemImage: "folder") {
             model.openJob(job.id)
             _ = model.chooseProject()
+        }
+        Button(job.localAddress == nil ? "Set local address…" : "Change local address…", systemImage: "network") {
+            model.openJob(job.id)
+            model.changeLocalAddress()
         }
         Divider()
         Button("Delete job…", systemImage: "trash", role: .destructive) { model.openJob(job.id); model.deleteJob() }

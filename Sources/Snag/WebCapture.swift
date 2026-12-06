@@ -38,6 +38,8 @@ final class WebCapture: NSObject, WKNavigationDelegate {
 
     struct Outcome {
         var files: [URL] = []
+        /// Where each file came from, by its path, so the screen can be taken again later.
+        var origins: [String: WebOrigin] = [:]
         /// Things the owner should know: a page that timed out, pages the limit left out.
         var notes: [String] = []
     }
@@ -130,6 +132,17 @@ final class WebCapture: NSObject, WKNavigationDelegate {
         window.contentView = webView
     }
 
+    /// Every screen of one page at one size and look, taken afresh from `address`, in page order.
+    /// For a look again: `address` is the same page wherever the owner's fix can be seen.
+    static func retake(_ origin: WebOrigin, at address: URL, into folder: URL) async throws -> [URL] {
+        var request = Request(url: address)
+        request.sizes = [origin.size]
+        request.appearance = origin.look
+        request.wholePage = origin.slice != nil
+        request.folder = folder
+        return try await WebCapture().run(request).files
+    }
+
     // MARK: The run
 
     func run(_ request: Request, progress: (String) -> Void = { _ in }, saved: (URL) -> Void = { _ in }) async throws -> Outcome {
@@ -185,6 +198,10 @@ final class WebCapture: NSObject, WKNavigationDelegate {
                                                       wholePage: request.wholePage, into: folder, notes: &outcome.notes,
                                                       saved: { written.append($0); saved($0) })
                         outcome.files += files
+                        for (index, file) in files.enumerated() {
+                            outcome.origins[file.standardizedFileURL.path] =
+                                WebOrigin(url: page.absoluteString, size: size, look: look, slice: files.count > 1 ? index + 1 : nil)
+                        }
                     } catch is CancellationError {
                         // Stopped: what was taken so far is never handed over, so it isn't kept.
                         discardWritten()

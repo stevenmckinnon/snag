@@ -159,7 +159,7 @@ final class AppModel: ObservableObject {
     /// Screenshots from a web capture, onto the job for that site: held to the same limit for one go as chosen files, since one
     /// press with the sitemap on can take hundreds. Returns the plain note on what was held back, if any.
     @discardableResult
-    func addWebCaptures(_ urls: [URL], site: String) -> String? {
+    func addWebCaptures(_ urls: [URL], site: String, origins: [String: WebOrigin] = [:]) -> String? {
         clearMessages()
         if !urls.isEmpty {
             let before = book.openID
@@ -168,6 +168,12 @@ final class AppModel: ObservableObject {
         }
         let plan = round.plan(adding: ImageFiles.gather(from: urls), limit: Preferences.screenLimit)
         apply(plan)
+        // Each new screen remembers the page, size and place it was taken at, for a look again.
+        for index in round.rooms.indices where round.rooms[index].web == nil {
+            if let origin = origins[URL(fileURLWithPath: round.rooms[index].imagePath).standardizedFileURL.path] {
+                round.rooms[index].web = origin
+            }
+        }
         let folder = urls.first?.deletingLastPathComponent()
         let next = folder.map { _ in "The rest are saved beside them (right-click one › Show in Finder): add that folder for the next \(min(plan.limit ?? 0, plan.overLimit))." }
         notice = plan.message(next: next)
@@ -630,7 +636,14 @@ final class AppModel: ObservableObject {
         let screen = round.rooms[index].screen
         let oldPath = round.rooms[index].imagePath
         let liveWindow = (roomID == currentWatched) ? watcher.window : nil
-        if liveWindow == nil, !FileManager.default.fileExists(atPath: oldPath) {
+        // A web capture is taken again from where the owner's fix shows: their own machine.
+        let origin = liveWindow == nil ? round.rooms[index].webOrigin : nil
+        var webAddress: URL?
+        if let origin {
+            guard let local = localAddress(asking: true), let address = origin.address(onLocal: local) else { return }
+            webAddress = address
+        }
+        if liveWindow == nil, origin == nil, !FileManager.default.fileExists(atPath: oldPath) {
             problem = "The screenshot for this screen isn't there any more, so he can't look again. Add a new screenshot of it."
             return
         }
@@ -654,6 +667,19 @@ final class AppModel: ObservableObject {
                     fresh = file
                     try Task.checkCancellation()
                     path = file.path
+                } else if let origin, let webAddress {
+                    says = SnailLines.reloading(webAddress.host ?? "the page")
+                    let shots = try await retake(origin, at: webAddress)
+                    try Task.checkCancellation()
+                    // The page may be shorter now: the last screen stands in for one that has gone.
+                    guard let shot = shots.indices.contains((origin.slice ?? 1) - 1) ? shots[(origin.slice ?? 1) - 1] : shots.last else {
+                        throw WebCapture.Failure.nothingCaptured(nil)
+                    }
+                    let file = URL(fileURLWithPath: Recheck.capturePath(replacing: oldPath, stamp: Int(Date().timeIntervalSince1970)))
+                    try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try FileManager.default.copyItem(at: shot, to: file)
+                    fresh = file
+                    path = file.path
                 } else {
                     // The owner may have saved a new version over the same file.
                     ImageCache.forget(oldPath)
@@ -675,24 +701,130 @@ final class AppModel: ObservableObject {
                     return
                 }
                 if let fresh {
-                    book.updateRoom(roomID) { $0.imagePath = fresh.path }
+                    book.updateRoom(roomID) {
+                        $0.imagePath = fresh.path
+                        if let origin { $0.web = origin }
+                    }
                     ImageCache.forget(oldPath)
                     if fresh.path != oldPath, Recheck.isOwnRecapture(oldPath) { try? FileManager.default.removeItem(atPath: oldPath) }
                 }
                 var ticked = 0
-                book.updateRoom(roomID) { ticked = $0.apply(answer, asked: open.map(\.id)) }
+                var disproved = 0
+                book.updateRoom(roomID) { room in
+                    ticked = room.apply(answer, asked: open.map(\.id))
+                    // He has looked and it's still there: the agent's word no longer stands, and the
+                    // snag goes back on its list.
+                    disproved = room.withdrawClaims(among: open.map(\.id))
+                }
                 // Gone after a fix: it was real enough for someone to change code for it.
                 if let after = book.room(roomID), !SampleScreen.isSample(after) {
                     for snag in after.snags where snag.status == .fixed && open.contains(where: { $0.id == snag.id }) {
                         try? rulings.record(snag, on: after, job: jobName.isEmpty ? "New job" : jobName, verdict: .real, by: .lookAgain)
                     }
                 }
+                stillThere += disproved
                 says = SnailLines.rechecked(fixed: ticked, left: book.room(roomID)?.openSnags.count ?? 0)
                 reflectWatched()
+            } catch let failure as WebCapture.Failure {
+                Self.discard(fresh)
+                let where_ = webAddress.map { address in
+                    guard let host = address.host else { return address.absoluteString }
+                    return address.port.map { "\(host):\($0)" } ?? host
+                } ?? "the page"
+                problem = "Couldn't load \(where_) to look again. \(failure.localizedDescription) If your dev server isn't running, start it; to use a different address, choose Change local address on the job."
             } catch {
                 Self.discard(fresh)
                 if let failure = CallProblem(error) { problem = failure.message }
             }
+        }
+    }
+
+    // MARK: Looking again at a web page
+
+    /// One load of a page serves every screen of it that is being looked at again just now.
+    private var retakes: [String: Task<[URL], Error>] = [:]
+
+    private func retake(_ origin: WebOrigin, at address: URL) async throws -> [URL] {
+        let key = "\(address.absoluteString)|\(origin.pageKey)"
+        if let running = retakes[key] { return try await running.value }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("snag-retake-\(UUID().uuidString)", isDirectory: true)
+        let task = Task { try await WebCapture.retake(origin, at: address, into: folder) }
+        retakes[key] = task
+        // Kept long enough for the other screens of the page to use, then cleared away.
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(90))
+            self?.retakes[key] = nil
+            try? FileManager.default.removeItem(at: folder)
+        }
+        do {
+            return try await task.value
+        } catch {
+            retakes[key] = nil
+            throw error
+        }
+    }
+
+    /// Where the open job's site runs on this Mac. Asked for once, then kept on the job.
+    private func localAddress(asking: Bool) -> String? {
+        if let kept = job.localAddress, WebShot.address(from: kept) != nil { return kept }
+        return asking ? askLocalAddress() : nil
+    }
+
+    @discardableResult
+    private func askLocalAddress() -> String? {
+        guard let typed = Self.askForText(
+            title: "Where does \(job.displayName) run on this Mac?",
+            detail: "After a fix he loads the page again from here, because a fix shows on your own machine before it's live. Give your dev server's address. It's kept for this job.",
+            value: job.localAddress ?? "localhost:3000", button: "Use it") else { return nil }
+        guard WebShot.address(from: typed) != nil else {
+            problem = WebShot.addressProblem(typed) ?? "That isn't a web address."
+            return nil
+        }
+        book.setLocalAddress(typed.trimmingCharacters(in: .whitespaces), for: book.openID)
+        return job.localAddress
+    }
+
+    func changeLocalAddress() {
+        clearMessages()
+        askLocalAddress()
+    }
+
+    // MARK: What an agent reported, in one go
+
+    /// Open snags on this job an agent says it has fixed.
+    var claimedCount: Int { round.rooms.reduce(0) { $0 + $1.snags.filter(\.isClaimed).count } }
+    private var claimedRooms: [Room] { round.rooms.filter { $0.state == .done && $0.snags.contains(where: \.isClaimed) } }
+    var claimedRoomCount: Int { claimedRooms.count }
+    @Published private(set) var checkingClaims = false
+    /// Reported fixes a look again found still there, counted across one "Check them".
+    private var stillThere = 0
+
+    /// Take the agent's word: every snag it reported fixed is ticked off, and kept as a real fault.
+    func acceptClaims() {
+        let claimed = round.rooms.flatMap { room in room.snags.filter(\.isClaimed).map { (room.id, $0.id) } }
+        guard !claimed.isEmpty else { return }
+        for (room, snag) in claimed { mark(snag, in: room, as: .fixed) }
+        says = SnailLines.accepted(claimed.count)
+    }
+
+    /// Look again at every screen with a reported fix, one after another: one Claude Code call each.
+    func checkClaims() {
+        let rooms = claimedRooms
+        guard !rooms.isEmpty, !checkingClaims else { return }
+        clearMessages()
+        // Asked once here, not once a screen.
+        if rooms.contains(where: { $0.webOrigin != nil && $0.id != currentWatched }), localAddress(asking: true) == nil { return }
+        checkingClaims = true
+        stillThere = 0
+        Task {
+            defer { checkingClaims = false }
+            for room in rooms {
+                recheck(room.id)
+                await recheckTasks[room.id]?.value
+                // A dev server that's down fails every screen the same way: stop at the first.
+                if problem != nil { return }
+            }
+            says = stillThere == 0 ? SnailLines.claimsHeld : SnailLines.claimsLeft(stillThere)
         }
     }
 

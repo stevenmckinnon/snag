@@ -108,6 +108,12 @@ enum SnailLines {
     static func handedOver(_ project: String) -> String {
         "Opened Claude Code in \(project) with the job sheet."
     }
+    static func reloading(_ host: String) -> String { "Loading it again from \(host)." }
+    static func accepted(_ count: Int) -> String { "Ticked off \(count) on your agent's word." }
+    static let claimsHeld = "Looked at the lot. Your agent's fixes hold."
+    static func claimsLeft(_ count: Int) -> String {
+        "Looked at the lot. \(count) that your agent called fixed \(count == 1 ? "is" : "are") still there, and back on its list."
+    }
     static let missedNoted = "Fair. That's one I'll be marked on."
     static let noted = "Noted. Won't mention that sort of thing again."
     static let promptCopied = "Prompt's on your clipboard. Paste it where your agent is."

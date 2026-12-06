@@ -131,7 +131,7 @@ public struct AgentServer {
     Snag is a Mac app that inspects an app's or site's screens and lists the visual faults it finds ("snags"). \
     Each app or site is a job. Use list_jobs to see them, get_snags for one job's open snags, and get_screenshot \
     to see a screen before changing anything. Fix what is plainly a fault, then call mark_fixed with the ids of \
-    the snags you changed code for and a short note of what you changed. Only mark what you fixed. The inspector \
+    the snags you changed code for and a short note of what you changed. Only mark what you fixed, one call per snag with a note about that snag alone. The inspector \
     sees pixels, not code: if the code shows something is deliberate, or it is test data or a capture quirk, or \
     it can't be fixed safely, don't change it and don't skip it silently; call query_snag with your reason. You \
     can't dismiss a snag yourself. The owner rules on every fix and every query in Snag.
@@ -234,12 +234,12 @@ public struct AgentServer {
         [
             "name": "mark_fixed",
             "title": "Report snags fixed",
-            "description": "Tell the owner which snags you have changed code to fix. Snag shows them as reported fixed; they stay open until the owner checks. Only report snags you actually fixed.",
+            "description": "Tell the owner which snags you have changed code to fix. Snag shows them as reported fixed; they stay open until the owner checks. Only report snags you actually fixed. Call this once per snag, so each carries its own note; put several ids in one call only when the very same change fixed them all.",
             "inputSchema": [
                 "type": "object",
                 "properties": [
                     "snags": ["type": "array", "items": ["type": "string"], "description": "Snag ids, from get_snags."],
-                    "note": ["type": "string", "description": "One or two sentences on what you changed, for the owner."],
+                    "note": ["type": "string", "description": "One or two short sentences on what you changed for this snag and where (file), for the owner. It is shown on every snag in this call, so say nothing about other snags."],
                 ],
                 "required": ["snags"],
             ],
@@ -279,6 +279,17 @@ public struct AgentServer {
             return querySnag(arguments["snag"] as? String, reason: arguments["reason"] as? String)
         default: return nil
         }
+    }
+
+    /// The longest note kept on a snag.
+    public static let noteLimit = 600
+
+    /// A note cut to length at the end of a word, with an ellipsis so it doesn't read as finished.
+    static func trimmed(_ words: String) -> String {
+        guard words.count > noteLimit else { return words }
+        let cut = words.prefix(noteLimit)
+        let whole = cut.lastIndex(of: " ").map { cut[..<$0] } ?? cut
+        return whole.trimmingCharacters(in: CharacterSet(charactersIn: " ,;:(")) + "…"
     }
 
     /// The first eight characters of an id: short enough to read and repeat, long enough to be one screen or snag.
@@ -393,7 +404,7 @@ public struct AgentServer {
         }
         let words = JobSheet.oneLine(note ?? "")
         do {
-            try inbox.add(Claim(snags: found.map(\.id), note: String(words.prefix(400))))
+            try inbox.add(Claim(snags: found.map(\.id), note: Self.trimmed(words)))
         } catch {
             return .problem("Couldn't tell Snag: \(error.localizedDescription)")
         }
@@ -412,7 +423,7 @@ public struct AgentServer {
             return .problem("\(wanted) isn't an open snag. Ids come from get_snags.")
         }
         do {
-            try inbox.add(Claim(snags: [snag.id], note: String(words.prefix(400)), kind: .query))
+            try inbox.add(Claim(snags: [snag.id], note: Self.trimmed(words), kind: .query))
         } catch {
             return .problem("Couldn't tell Snag: \(error.localizedDescription)")
         }

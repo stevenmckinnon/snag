@@ -44,8 +44,11 @@ says what was held back.
 3. **Hand to your agent** copies a one-line prompt naming the open job. Paste it wherever your agent is
    working; it fetches the snags from Snag itself (see "Agents" below). The copy button beside it puts
    the whole job sheet on your clipboard, for an agent that isn't connected.
-4. **Look again** after a fix: he looks at the screen once more and ticks off what's gone. If it's the
-   screen on the watched window, he takes a new capture of it first.
+4. **Look again** after a fix: he looks at the screen once more and ticks off what's gone. He takes a
+   new capture first: of the watched window, or, for a web page, by loading it again from the job's
+   local address (your dev server, asked for once), since a fix shows there before it's live. When an
+   agent has reported fixes, **Check them** does this for every screen it touched, and **Accept all**
+   ticks them off on its word. A reported fix he still sees goes back on the agent's list.
 5. **Sign off** once every screen is inspected and nothing is open.
 
 ## Jobs

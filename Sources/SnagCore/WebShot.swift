@@ -1,7 +1,7 @@
 import Foundation
 
 /// The widths a web page is captured at, in CSS points.
-public enum WebSize: String, CaseIterable, Sendable {
+public enum WebSize: String, CaseIterable, Codable, Sendable {
     case phone, tablet, desktop
 
     public var width: Int {
@@ -31,13 +31,60 @@ public enum WebSize: String, CaseIterable, Sendable {
     }
 }
 
-public enum WebAppearance: String, CaseIterable, Sendable {
+public enum WebAppearance: String, CaseIterable, Codable, Sendable {
     case light, dark, both
 
     /// The appearances to capture one after the other.
     public var each: [WebAppearance] { self == .both ? [.light, .dark] : [self] }
 
     public var title: String { rawValue.capitalized }
+}
+
+/// Where a web capture came from, kept on its screen so the same view can be taken again after a fix.
+public struct WebOrigin: Codable, Equatable, Hashable, Sendable {
+    /// The page's full address as it was captured.
+    public var url: String
+    public var size: WebSize
+    public var look: WebAppearance
+    /// Which screen down the page, from 1. Nil when the page was captured as one screen.
+    public var slice: Int?
+
+    public init(url: String, size: WebSize, look: WebAppearance, slice: Int? = nil) {
+        self.url = url; self.size = size; self.look = look; self.slice = slice
+    }
+
+    /// For a screen captured before origins were kept, read back from its label
+    /// ("usedashbar.com – blog first-post – phone – dark – 2"). The page's query is lost and its look
+    /// is taken to be dark, the default, unless the label says. Nil if the label isn't a web capture's.
+    public init?(label: String) {
+        let parts = label.components(separatedBy: " – ")
+        guard parts.count >= 3, parts[0].contains(".") || parts[0].hasPrefix("localhost"), !parts[0].contains(" "),
+              let size = WebShot.size(fromLabel: label), let at = parts.firstIndex(where: { $0.hasPrefix(size.rawValue) }), at >= 2 else { return nil }
+        let page = parts[1..<at].joined(separator: " – ")
+        let path = page == "home" ? "/" : "/" + page.split(separator: " ").joined(separator: "/")
+        var look = WebAppearance.dark
+        var slice: Int?
+        for part in parts[(at + 1)...] {
+            let word = String(part.prefix { $0 != " " })
+            if let named = WebAppearance(rawValue: word), named != .both { look = named }
+            if let number = Int(String(part.prefix(while: \.isNumber))), number > 0 { slice = number }
+        }
+        self.init(url: "https://\(parts[0])\(path)", size: size, look: look, slice: slice)
+    }
+
+    /// The same page on the owner's own machine: the path and query of the captured address, on the
+    /// host they gave ("localhost:3000"). Nil if either isn't an address.
+    public func address(onLocal local: String) -> URL? {
+        guard let base = WebShot.address(from: local), let page = URL(string: url),
+              var parts = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return nil }
+        parts.percentEncodedPath = page.path.isEmpty ? "/" : (URLComponents(url: page, resolvingAgainstBaseURL: false)?.percentEncodedPath ?? page.path)
+        parts.percentEncodedQuery = URLComponents(url: page, resolvingAgainstBaseURL: false)?.percentEncodedQuery
+        parts.fragment = nil
+        return parts.url
+    }
+
+    /// Screens that come from one load of one page: the same address, size and look.
+    public var pageKey: String { "\(url)|\(size.rawValue)|\(look.rawValue)|\(slice == nil ? "top" : "whole")" }
 }
 
 /// The plain facts of a web capture: what counts as an address, what each file is called, where

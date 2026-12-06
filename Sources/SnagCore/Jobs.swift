@@ -10,13 +10,18 @@ public struct Job: Codable, Equatable, Identifiable, Sendable {
     public var source: String?
     /// Where "Hand to Claude Code" opens for this job. Asked for the first time it's handed over.
     public var projectFolder: String?
+    /// Where this site runs on the owner's Mac ("localhost:3000"). A look again loads a web capture's
+    /// page from here, because a fix shows there long before it is live. Asked for the first time.
+    public var localAddress: String?
     public var round: WalkRound
 
-    public init(id: UUID = UUID(), name: String = "", source: String? = nil, projectFolder: String? = nil, round: WalkRound = WalkRound()) {
-        self.id = id; self.name = name; self.source = source; self.projectFolder = projectFolder; self.round = round
+    public init(id: UUID = UUID(), name: String = "", source: String? = nil, projectFolder: String? = nil,
+                localAddress: String? = nil, round: WalkRound = WalkRound()) {
+        self.id = id; self.name = name; self.source = source; self.projectFolder = projectFolder
+        self.localAddress = localAddress; self.round = round
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, source, projectFolder, round }
+    enum CodingKeys: String, CodingKey { case id, name, source, projectFolder, localAddress, round }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -24,6 +29,7 @@ public struct Job: Codable, Equatable, Identifiable, Sendable {
         name = (try? c.decode(String.self, forKey: .name)) ?? ""
         source = (try? c.decodeIfPresent(String.self, forKey: .source)) ?? nil
         projectFolder = (try? c.decodeIfPresent(String.self, forKey: .projectFolder)) ?? nil
+        localAddress = (try? c.decodeIfPresent(String.self, forKey: .localAddress)) ?? nil
         round = (try? c.decode(WalkRound.self, forKey: .round)) ?? WalkRound()
     }
 
@@ -175,6 +181,11 @@ public struct JobBook: Codable, Equatable, Sendable {
     public mutating func setProjectFolder(_ folder: String?, for id: Job.ID) {
         guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
         jobs[index].projectFolder = folder
+    }
+
+    public mutating func setLocalAddress(_ address: String?, for id: Job.ID) {
+        guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
+        jobs[index].localAddress = address
     }
 
     /// Take a job away. If it was the open one, the one before it opens (or a blank one, if it was the last).

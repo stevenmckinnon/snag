@@ -266,4 +266,56 @@ final class JobTests: XCTestCase {
         XCTAssertEqual(args.suffix(2), ["--add-dir", "/shots/today"])
         XCTAssertFalse(ClaudeCLI.arguments(schema: "{}").contains("--add-dir"))
     }
+
+    func testAWebCaptureRemembersWhereItCameFrom() throws {
+        let origin = WebOrigin(url: "https://usedashbar.com/docs/install?tab=brew", size: .tablet, look: .light, slice: 3)
+        // On the owner's machine: same path and query, their host, plain http.
+        XCTAssertEqual(origin.address(onLocal: "localhost:3000")?.absoluteString, "http://localhost:3000/docs/install?tab=brew")
+        XCTAssertEqual(WebOrigin(url: "https://usedashbar.com", size: .phone, look: .dark).address(onLocal: "localhost:4321/ignored")?.absoluteString,
+                       "http://localhost:4321/")
+        XCTAssertNil(origin.address(onLocal: "not an address"))
+
+        // Kept on the screen through a save.
+        let room = Room(imagePath: "/tmp/x.png", web: origin)
+        XCTAssertEqual(try JSONDecoder().decode(Room.self, from: JSONEncoder().encode(room)).web, origin)
+
+        // A capture from before origins were kept is read back from its label.
+        XCTAssertEqual(Room(imagePath: "/c/usedashbar.com – home – phone – 3.png").webOrigin,
+                       WebOrigin(url: "https://usedashbar.com/", size: .phone, look: .dark, slice: 3))
+        XCTAssertEqual(WebOrigin(label: "usedashbar.com – docs install – desktop – light – 2 recheck-170"),
+                       WebOrigin(url: "https://usedashbar.com/docs/install", size: .desktop, look: .light, slice: 2))
+        XCTAssertEqual(WebOrigin(label: "usedashbar.com – home – tablet")?.slice, nil)
+        XCTAssertNil(Room(imagePath: "/c/Bin Man – 1.png").webOrigin)
+        XCTAssertNil(WebOrigin(label: "My notes – draft – phone"))
+
+        // Screens of one load share a key; a different size doesn't.
+        XCTAssertEqual(origin.pageKey, WebOrigin(url: origin.url, size: .tablet, look: .light, slice: 7).pageKey)
+        XCTAssertNotEqual(origin.pageKey, WebOrigin(url: origin.url, size: .phone, look: .light, slice: 3).pageKey)
+
+        var book = JobBook()
+        book.open(source: JobSource.site("usedashbar.com"), name: "usedashbar.com")
+        book.setLocalAddress("localhost:3000", for: book.openID)
+        XCTAssertEqual(try JSONDecoder().decode(JobBook.self, from: JSONEncoder().encode(book)).open.localAddress, "localhost:3000")
+    }
+
+    func testALongNoteIsCutAtAWordWithAnEllipsis() {
+        let long = Array(repeating: "padding", count: 120).joined(separator: " ")
+        let cut = AgentServer.trimmed(long)
+        XCTAssertTrue(cut.count <= AgentServer.noteLimit + 1)
+        XCTAssertTrue(cut.hasSuffix("padding…"))
+        XCTAssertEqual(AgentServer.trimmed("Short note."), "Short note.")
+    }
+
+    func testALookAgainThatStillSeesItWithdrawsTheAgentsWord() {
+        let gone = Snag(title: "a", detail: "", severity: .minor, box: Box(x: 0, y: 0, w: 1, h: 1), claim: "fixed it")
+        let stays = Snag(title: "b", detail: "", severity: .minor, box: Box(x: 0, y: 0, w: 1, h: 1), claim: "fixed it too")
+        var room = Room(imagePath: "/tmp/x.png", snags: [gone, stays], state: .done)
+        let asked = [gone.id, stays.id]
+        XCTAssertEqual(room.apply(Recheck.Answer(sameScreen: true, stillThere: [2]), asked: asked), 1)
+        XCTAssertEqual(room.withdrawClaims(among: asked), 1)
+        XCTAssertEqual(room.snags[0].status, .fixed)
+        XCTAssertEqual(room.snags[1].status, .open)
+        XCTAssertNil(room.snags[1].claim)
+        XCTAssertTrue(room.snags[1].isUntouched)
+    }
 }
