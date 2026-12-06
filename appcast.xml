@@ -3,6 +3,20 @@
     <channel>
         <title>Snag</title>
         <item>
+            <title>0.3.1</title>
+            <pubDate>Sun, 06 Dec 2026 22:48:28 GMT</pubDate>
+            <link>https://github.com/stevenmckinnon/snag/releases/tag/v0.3.1</link>
+            <sparkle:version>0.3.1</sparkle:version>
+            <sparkle:shortVersionString>0.3.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[A tidier front door.
+
+- **The installer has a proper window.** Open the disk image and there I am on the blueprint, between the app and Applications, pointing the way. Nothing in the app itself has changed.
+- **Homebrew.** You can install me with `brew install --cask stevenmckinnon/tap/snag`.
+]]></description>
+            <enclosure url="https://github.com/stevenmckinnon/snag/releases/download/v0.3.1/Snag-0.3.1.dmg" length="7108768" type="application/octet-stream" sparkle:edSignature="MKNmADBH3cVJQf7WM4tmv+NXZ/7x/PtCstu/jhr1b3hY2Axr66Ml/LUYPcMsNW9l+Jru0ELg5/7Cq3THcsryCg=="/>
+        </item>
+        <item>
             <title>0.3.0</title>
             <pubDate>Sun, 06 Dec 2026 22:26:11 GMT</pubDate>
             <link>https://github.com/stevenmckinnon/snag/releases/tag/v0.3.0</link>
