@@ -32,11 +32,9 @@ public enum Recheck {
         """
     }
 
-    public static func ask(imagePath: String, screen: String?, snags: [Snag], model: String? = nil) async throws -> Answer {
-        let data = try await ClaudeCLI.run(
-            prompt: prompt(imagePath: imagePath, screen: screen, snags: snags),
-            schema: schema, tools: ["Read"],
-            workingDirectory: URL(fileURLWithPath: imagePath).deletingLastPathComponent(),
+    public static func ask(imagePath: String, screen: String?, snags: [Snag], model: String? = nil, job: String? = nil) async throws -> Answer {
+        let data = try await ClaudeCLI.runAbout(
+            imagePath: imagePath, job: job, prompt: prompt(imagePath: imagePath, screen: screen, snags: snags), schema: schema,
             model: model, name: ClaudeCLI.sessionName("looking again at", imagePath: imagePath))
         return try ClaudeCLI.decode(data, as: Answer.self)
     }

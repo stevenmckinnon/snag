@@ -252,4 +252,18 @@ final class JobTests: XCTestCase {
         XCTAssertEqual(ClaudeCLI.arguments(schema: "{}", name: "Snag: inspecting Bin Man – 1").suffix(2), ["--name", "Snag: inspecting Bin Man – 1"])
         XCTAssertFalse(ClaudeCLI.arguments(schema: "{}").contains("--name"))
     }
+
+    func testCallsRunInAFolderNamedAfterTheJob() {
+        let support = URL(fileURLWithPath: "/s")
+        XCTAssertEqual(ClaudeCLI.workFolder(job: "usedashbar.com", in: support).path, "/s/work/usedashbar.com")
+        XCTAssertEqual(ClaudeCLI.workFolder(job: "a/b: c", in: support).lastPathComponent, "a b  c")
+        // No job, or a name that would be no folder at all: a plain one.
+        for name in [nil, "", "..", " / "] {
+            XCTAssertEqual(ClaudeCLI.workFolder(job: name, in: support).path, "/s/work/Snag")
+        }
+        // Only the screenshot's own folder is added to what the call may read.
+        let args = ClaudeCLI.arguments(schema: "{}", alsoReadable: [URL(fileURLWithPath: "/shots/today")])
+        XCTAssertEqual(args.suffix(2), ["--add-dir", "/shots/today"])
+        XCTAssertFalse(ClaudeCLI.arguments(schema: "{}").contains("--add-dir"))
+    }
 }

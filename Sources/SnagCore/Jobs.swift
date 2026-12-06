@@ -200,6 +200,11 @@ public struct JobBook: Codable, Equatable, Sendable {
         return false
     }
 
+    /// The name of the job a screen is on. Empty for a job nobody has named, or a screen that has gone.
+    public func jobName(forRoom id: Room.ID) -> String {
+        jobs.first { $0.round.rooms.contains { $0.id == id } }?.name ?? ""
+    }
+
     public func room(_ id: Room.ID) -> Room? {
         for job in jobs {
             if let room = job.round.rooms.first(where: { $0.id == id }) { return room }
@@ -208,11 +213,11 @@ public struct JobBook: Codable, Equatable, Sendable {
     }
 
     /// The next screen nobody has started on, marked as being looked at. The open job's go first.
-    public mutating func claimNextWaiting() -> (id: Room.ID, path: String)? {
+    public mutating func claimNextWaiting() -> (id: Room.ID, path: String, job: String)? {
         for j in [openIndex] + jobs.indices.filter({ $0 != openIndex }) {
             if let r = jobs[j].round.rooms.firstIndex(where: { $0.state == .waiting }) {
                 jobs[j].round.rooms[r].state = .inspecting
-                return (jobs[j].round.rooms[r].id, jobs[j].round.rooms[r].imagePath)
+                return (jobs[j].round.rooms[r].id, jobs[j].round.rooms[r].imagePath, jobs[j].name)
             }
         }
         return nil

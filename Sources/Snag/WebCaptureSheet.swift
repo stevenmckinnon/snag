@@ -148,14 +148,7 @@ struct WebCaptureSheet: View {
                 .foregroundStyle(Theme.inkDim)
                 .fixedSize(horizontal: false, vertical: true)
         } else if let progress {
-            HStack(spacing: 8) {
-                if !drawingToImage { ProgressView().controlSize(.small) }
-                Text(progress)
-                    .font(Theme.label(11))
-                    .foregroundStyle(Theme.ink)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
+            CaptureTrack(text: progress)
         } else {
             Text(summary)
                 .font(Theme.label(11))
@@ -334,5 +327,88 @@ struct PaperTickStyle: ToggleStyle {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(configuration.isOn ? .isSelected : [])
+    }
+}
+
+
+/// The capture in progress: he crawls along a line, left to right, leaving a trail, past a marker for
+/// each screenshot run. Where he is on the line is how far through the capture is.
+private struct CaptureTrack: View {
+    var text: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.drawingToImage) private var drawingToImage
+
+    private let pixel: CGFloat = 2
+    private var snailWidth: CGFloat { CGFloat(SnailView.columns) * pixel }
+    private var snailHeight: CGFloat { CGFloat(SnailView.rows) * pixel }
+
+    /// "Capturing usedashbar.com, home, desktop (3 of 3)" → what, 3, 3. Nil before the first capture.
+    private var step: (what: String, at: Int, of: Int)? {
+        guard text.hasSuffix(")"), let open = text.lastIndex(of: "(") else { return nil }
+        let numbers = text[text.index(after: open)...].dropLast().components(separatedBy: " of ").compactMap { Int($0) }
+        guard numbers.count == 2, numbers[1] > 0 else { return nil }
+        return (text[..<open].trimmingCharacters(in: .whitespaces), min(numbers[0], numbers[1]), numbers[1])
+    }
+
+    /// Part-way through the run he's on, so the last one doesn't look finished before it is.
+    private var fraction: CGFloat {
+        guard let step else { return 0 }
+        return (CGFloat(step.at) - 0.5) / CGFloat(step.of)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            GeometryReader { geometry in
+                let run = max(geometry.size.width - snailWidth, 0)
+                let x = run * fraction
+                ZStack(alignment: .bottomLeading) {
+                    Rectangle().fill(Theme.ink.opacity(0.14)).frame(height: 2)
+                    Rectangle().fill(Theme.tape).frame(width: x + snailWidth * 0.5, height: 2)
+                    // One marker where each run ends; few enough to tell apart, or none.
+                    if let step, step.of <= 12 {
+                        ForEach(1...step.of, id: \.self) { index in
+                            let done = index < step.at
+                            RoundedRectangle(cornerRadius: 1.5)
+                                .fill(done ? Theme.fixed : Theme.paper)
+                                .overlay(RoundedRectangle(cornerRadius: 1.5).strokeBorder(done ? Theme.fixed : Theme.ink.opacity(0.35), lineWidth: 1.5))
+                                .frame(width: 8, height: 8)
+                                .offset(x: snailWidth + run * CGFloat(index) / CGFloat(step.of) - 8, y: 3)
+                        }
+                    }
+                    crawler.offset(x: x, y: -2)
+                }
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .animation(reduceMotion ? nil : .spring(response: 0.7, dampingFraction: 0.82), value: fraction)
+            }
+            .frame(height: snailHeight + 8)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(step?.what ?? text)
+                    .font(Theme.body(12, weight: .medium))
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 0)
+                if let step {
+                    Text("\(step.at) OF \(step.of)")
+                        .font(Theme.label(10, weight: .semibold))
+                        .kerning(1)
+                        .foregroundStyle(Theme.inkDim)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+    }
+
+    /// He nods as he goes. Still when Reduce Motion is on.
+    @ViewBuilder private var crawler: some View {
+        if reduceMotion || drawingToImage {
+            SnailView(pixel: pixel)
+        } else {
+            TimelineView(.periodic(from: .now, by: 0.4)) { context in
+                let up = Int(context.date.timeIntervalSinceReferenceDate / 0.4) % 2 == 0
+                SnailView(pixel: pixel).offset(y: up ? -2 : 0)
+            }
+        }
     }
 }

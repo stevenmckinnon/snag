@@ -23,7 +23,9 @@ Native macOS app, SwiftUI, SwiftPM, macOS 14+. No third-party dependencies.
 
 ## Rules
 
-- Claude only ever reads the screenshot. Don't widen `ClaudeCLI.arguments` (tools, settings, MCP) without
+- Claude only ever reads the screenshot. Each call runs in an empty folder named after the job
+  (`work/<job>` in Application Support, so session lists show the job, not a date) with only the
+  screenshot's own folder added by `--add-dir`. Don't widen `ClaudeCLI.arguments` (tools, settings, MCP) without
   the owner saying so; the tests guard it. Snag never edits the owner's code. The hand-over is
   a prompt for the owner's own agent, which reaches Snag through its MCP server (`Snag --mcp`,
   `AgentServer.swift`): the server only reads `jobs.json`, and what an agent reports goes through the

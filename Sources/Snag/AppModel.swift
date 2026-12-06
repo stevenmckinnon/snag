@@ -381,15 +381,15 @@ final class AppModel: ObservableObject {
     }
 
     /// The next screen nobody has started on, on any job, marked as being looked at.
-    private func claimNextWaiting() -> (id: Room.ID, path: String)? {
+    private func claimNextWaiting() -> (id: Room.ID, path: String, job: String)? {
         book.claimNextWaiting()
     }
 
-    private nonisolated static func look(at room: (id: Room.ID, path: String), rubric: Rubric, model: String?) async -> (Room.ID, Result<ClaudeCLI.Reply, Error>) {
+    private nonisolated static func look(at room: (id: Room.ID, path: String, job: String), rubric: Rubric, model: String?) async -> (Room.ID, Result<ClaudeCLI.Reply, Error>) {
         do {
             let reply = try await ImageFiles.withReadableCopy(of: room.path) { path in
                 try await TimeLimit.run(seconds: callTimeLimit) {
-                    try await ClaudeCLI.inspect(imagePath: path, rubric: rubric, model: model)
+                    try await ClaudeCLI.inspect(imagePath: path, rubric: rubric, model: model, job: room.job)
                 }
             }
             return (room.id, .success(reply))
@@ -592,6 +592,7 @@ final class AppModel: ObservableObject {
         rechecking.insert(roomID)
         says = SnailLines.lookingAgain
         let model = Preferences.model
+        let jobName = book.jobName(forRoom: roomID)
         recheckTasks[roomID] = Task {
             var fresh: URL?
             defer {
@@ -614,7 +615,7 @@ final class AppModel: ObservableObject {
                 }
                 let answer = try await ImageFiles.withReadableCopy(of: path) { readable in
                     try await TimeLimit.run(seconds: Self.callTimeLimit) {
-                        try await Recheck.ask(imagePath: readable, screen: screen, snags: open, model: model)
+                        try await Recheck.ask(imagePath: readable, screen: screen, snags: open, model: model, job: jobName)
                     }
                 }
                 try Task.checkCancellation()

@@ -50,7 +50,7 @@ public enum ClaudeCLI {
     /// `tools` is everything Claude may use. The inspector gets Read; an empty list means no tools at all.
     /// `name` is what the call is listed as wherever running Claude Code sessions are shown (Dashbar,
     /// `claude agents`). It changes nothing about what the call may do.
-    public static func arguments(schema: String, tools: [String] = ["Read"], model: String? = nil, name: String? = nil) -> [String] {
+    public static func arguments(schema: String, tools: [String] = ["Read"], model: String? = nil, name: String? = nil, alsoReadable: [URL] = []) -> [String] {
         var args = ["-p", "--output-format", "json", "--tools", tools.joined(separator: ",")]
         if !tools.isEmpty { args += ["--allowedTools", tools.joined(separator: ",")] }
         args += [
@@ -63,6 +63,8 @@ public enum ClaudeCLI {
         ]
         if let model, !model.isEmpty { args += ["--model", model] }
         if let name, !name.isEmpty { args += ["--name", name] }
+        // The screenshot's own folder, when the call runs somewhere else (see `workFolder`).
+        for folder in alsoReadable { args += ["--add-dir", folder.path] }
         return args
     }
 
@@ -130,20 +132,38 @@ public enum ClaudeCLI {
         return "Snag: \(doing) \(short)"
     }
 
-    public static func inspect(imagePath: String, rubric: Rubric, model: String? = nil) async throws -> Reply {
-        // The working directory is the image's own folder, so Read reaches it.
-        let folder = URL(fileURLWithPath: imagePath).deletingLastPathComponent()
-        let data = try await run(prompt: rubric.prompt(imagePath: imagePath), schema: Rubric.schema, tools: ["Read"], workingDirectory: folder, model: model,
-                                 name: sessionName("inspecting", imagePath: imagePath))
+    /// Where a call about one of this job's screens runs: an empty folder named after the job. Session
+    /// lists (Dashbar, `claude agents`) head a call with its folder's name, and a capture's own folder
+    /// is only a date. The screenshot's folder is added to what the call may read.
+    public static func workFolder(job: String?, in support: URL = AppFolders.support) -> URL {
+        let cleaned = (job ?? "").components(separatedBy: CharacterSet(charactersIn: "/:\\\n\r\t")).joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: ".")))
+        let name = cleaned.isEmpty ? "Snag" : String(cleaned.prefix(60))
+        return support.appendingPathComponent("work", isDirectory: true).appendingPathComponent(name, isDirectory: true)
+    }
+
+    /// One call about a screenshot, run in the job's work folder with the screenshot's folder readable.
+    public static func runAbout(imagePath: String, job: String?, prompt: String, schema: String, model: String?, name: String) async throws -> Data {
+        let imageFolder = URL(fileURLWithPath: imagePath).deletingLastPathComponent()
+        let work = workFolder(job: job)
+        // If the work folder can't be made, run beside the screenshot as before.
+        let made = (try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)) != nil
+        return try await run(prompt: prompt, schema: schema, tools: ["Read"], workingDirectory: made ? work : imageFolder,
+                             model: model, name: name, alsoReadable: made ? [imageFolder] : [])
+    }
+
+    public static func inspect(imagePath: String, rubric: Rubric, model: String? = nil, job: String? = nil) async throws -> Reply {
+        let data = try await runAbout(imagePath: imagePath, job: job, prompt: rubric.prompt(imagePath: imagePath), schema: Rubric.schema,
+                                      model: model, name: sessionName("inspecting", imagePath: imagePath))
         return try parse(data)
     }
 
     /// One headless Claude Code call. Returns its JSON reply, already checked for errors; read it with `decode`.
-    public static func run(prompt: String, schema: String, tools: [String], workingDirectory: URL, model: String? = nil, name: String? = nil) async throws -> Data {
+    public static func run(prompt: String, schema: String, tools: [String], workingDirectory: URL, model: String? = nil, name: String? = nil, alsoReadable: [URL] = []) async throws -> Data {
         // Cancelled before anything happened: don't even look for Claude Code.
         try Task.checkCancellation()
         guard let binary = locate() else { throw Failure.notInstalled }
-        let ran = try await launch(executable: URL(fileURLWithPath: binary), arguments: arguments(schema: schema, tools: tools, model: model, name: name),
+        let ran = try await launch(executable: URL(fileURLWithPath: binary), arguments: arguments(schema: schema, tools: tools, model: model, name: name, alsoReadable: alsoReadable),
                                    input: Data(prompt.utf8), workingDirectory: workingDirectory)
         do {
             // Only checking it is a healthy reply here; the caller knows what shape the answer is.
