@@ -168,6 +168,23 @@ struct ClipboardView: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 7) {
+            if model.agentAtLimit {
+                HStack(spacing: 6) {
+                    Label("Your agent has had its \(model.job.agentScreens) screens", systemImage: "hand.raised")
+                        .font(Theme.body(12, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Button("Allow more") { model.allowAgentMore() }
+                        .fixedSize()
+                        .help("He has inspected as many screens on this job as you allow an agent to ask for, and is refusing it. This lets it ask again, up to the same number. Change the number in Settings › Agents.")
+                }
+                .buttonStyle(PaperButtonStyle(prominent: false, small: true))
+                .lineLimit(1)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(Theme.major.opacity(0.14), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            }
             if model.claimedCount > 0 {
                 let rooms = model.claimedRoomCount
                 HStack(spacing: 6) {
@@ -297,7 +314,7 @@ struct SnagRow: View {
                 }
                 if snag.isQueried {
                     AgentNote(text: "Agent queries this: \(snag.query ?? "")", icon: "questionmark.bubble", tint: Theme.minor.opacity(0.2))
-                        .help("Your agent doubts this is a snag. \"Not a snag\" agrees and teaches the inspector; \"Still a snag\" puts it back on the agent's list.")
+                        .help("Your agent doubts this is a snag. \"Not a snag\" agrees, and he won't raise it on this job again; \"Still a snag\" puts it back on the agent's list.")
                 }
                 HStack(spacing: 6) {
                     if snag.isQueried { Button("Still a snag") { mark(.open) } }

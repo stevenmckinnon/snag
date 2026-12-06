@@ -94,6 +94,16 @@ public struct AgentServer {
     public var inbox: ClaimInbox
     /// A screenshot made small enough to send: JPEG data, or nil if the file can't be read.
     public var screenshot: (String) -> Data?
+    /// Where work for the running app is left, and how it answers.
+    public var requests = RequestBox()
+    /// Open the Snag app, when a request has sat untaken: it may not be running.
+    public var wake: () -> Void = {}
+    public var sleep: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }
+    /// How long one call waits for the app before telling the agent to wait again. Under a minute,
+    /// because some agents give a tool call no longer.
+    public var waitLimit: TimeInterval = 50
+    /// How long a request may sit before the app is taken to be closed.
+    public var startLimit: TimeInterval = 25
 
     public init(version: String, store: JobStore = JobStore(), inbox: ClaimInbox = ClaimInbox()) {
         self.version = version
@@ -134,7 +144,12 @@ public struct AgentServer {
     the snags you changed code for and a short note of what you changed. Only mark what you fixed, one call per snag with a note about that snag alone. The inspector \
     sees pixels, not code: if the code shows something is deliberate, or it is test data or a capture quirk, or \
     it can't be fixed safely, don't change it and don't skip it silently; call query_snag with your reason. You \
-    can't dismiss a snag yourself. The owner rules on every fix and every query in Snag.
+    can't dismiss a snag yourself. The owner rules on every fix and every query in Snag. \
+    For a website you can run the whole round yourself: inspect_page has him capture and inspect a page (give the \
+    address the site runs at on this Mac while you work on it), and after mark_fixed, look_again has him load the \
+    pages afresh and check your fixes. Repeat until look_again reports nothing still there, or what is left is \
+    queried. Every screen he inspects is a paid call on the owner's account, so don't inspect pages you weren't \
+    asked about or re-inspect without a change, and stop when Snag says the owner's limit is reached.
     """
 
     // MARK: JSON-RPC
@@ -257,6 +272,43 @@ public struct AgentServer {
                 "required": ["snag", "reason"],
             ],
         ],
+        [
+            "name": "inspect_page",
+            "title": "Have a web page inspected",
+            "description": "Ask Snag to capture a web page, top to bottom, and inspect it for visual faults. Returns the snags found, like get_snags. Use the address the site runs at on this Mac while you are working on it (a dev server), so fixes show. Each screen inspected is a paid call on the owner's account: a long page at two sizes can be sixteen. Takes a minute or more; if it is still going when this returns, call wait_for_snag. A page that already has open snags is not inspected again: fix those and use look_again.",
+            "inputSchema": [
+                "type": "object",
+                "properties": [
+                    "url": ["type": "string", "description": "The page's address, e.g. http://localhost:3000/pricing."],
+                    "job": ["type": "string", "description": "The job these screens belong to: an existing job's name from list_jobs, or a name for a new one (the site or project's name). Needed for a local address no job is known to run at."],
+                    "sizes": ["type": "array", "items": ["type": "string", "enum": ["phone", "tablet", "desktop"]], "description": "Screen sizes to capture. Phone and desktop if left out."],
+                ],
+                "required": ["url"],
+            ],
+        ],
+        [
+            "name": "look_again",
+            "title": "Have fixes checked",
+            "description": "After mark_fixed, ask Snag to load the job's pages afresh and look again at every screen with a fix you reported. What has gone is ticked off; what is still visible comes back on your list. One paid call per screen. Web pages only: screenshots of an app wait for the owner. Takes a minute or more; if it is still going when this returns, call wait_for_snag.",
+            "inputSchema": [
+                "type": "object",
+                "properties": [
+                    "job": ["type": "string", "description": "The job's name. May be left out when only one job has fixes reported."],
+                    "address": ["type": "string", "description": "Where the site runs on this Mac, e.g. localhost:3000. Needed once per job; Snag remembers it."],
+                ],
+            ],
+        ],
+        [
+            "name": "wait_for_snag",
+            "title": "Wait for an inspection",
+            "description": "Carry on waiting for an inspect_page or look_again that was still going, and get its result.",
+            "inputSchema": [
+                "type": "object",
+                "properties": ["request": ["type": "string", "description": "The request id that inspect_page or look_again gave."]],
+                "required": ["request"],
+            ],
+            "annotations": ["readOnlyHint": true],
+        ],
     ]
 
     /// The jobs with claims still in the inbox already noted, so an agent sees what it has reported
@@ -277,8 +329,70 @@ public struct AgentServer {
             return markFixed(ids, note: arguments["note"] as? String)
         case "query_snag":
             return querySnag(arguments["snag"] as? String, reason: arguments["reason"] as? String)
+        case "inspect_page":
+            guard let url = (arguments["url"] as? String)?.trimmingCharacters(in: .whitespaces), !url.isEmpty else {
+                return .problem("Give the page's address.")
+            }
+            if let problem = WebShot.addressProblem(url) { return .problem(problem) }
+            let sizes = (arguments["sizes"] as? [Any])?.compactMap { $0 as? String }
+            return ask(AgentRequest(kind: .inspect, url: url, job: arguments["job"] as? String, sizes: sizes))
+        case "look_again":
+            let address = (arguments["address"] as? String)?.trimmingCharacters(in: .whitespaces)
+            if let address, !address.isEmpty, let problem = WebShot.addressProblem(address) { return .problem(problem) }
+            return ask(AgentRequest(kind: .lookAgain, job: arguments["job"] as? String, address: (address ?? "").isEmpty ? nil : address))
+        case "wait_for_snag":
+            let text = (arguments["request"] as? String ?? "").trimmingCharacters(in: CharacterSet(charactersIn: " []\""))
+            guard let id = UUID(uuidString: text) else { return .problem("Give the request id that inspect_page or look_again gave.") }
+            return wait(for: id, fresh: false)
         default: return nil
         }
+    }
+
+    // MARK: Work for the running app
+
+    func ask(_ request: AgentRequest) -> Reply {
+        do {
+            try requests.add(request)
+        } catch {
+            return .problem("Couldn't ask Snag: \(error.localizedDescription)")
+        }
+        return wait(for: request.id, fresh: true)
+    }
+
+    /// Wait for the app's answer. A fresh request the app hasn't started on means Snag may be closed:
+    /// it is opened once, and the request is withdrawn if nothing takes it.
+    func wait(for id: UUID, fresh: Bool) -> Reply {
+        var waited: TimeInterval = 0
+        var woken = false
+        var last = "Waiting for Snag."
+        while waited < waitLimit {
+            if let status = requests.status(for: id) {
+                switch status.state {
+                case .done:
+                    requests.clear(id)
+                    return Reply(text: status.text)
+                case .failed:
+                    requests.clear(id)
+                    return .problem(status.text)
+                case .working:
+                    last = status.text
+                }
+            } else if !fresh {
+                return .problem("No inspection with that id is going. It may have finished and been collected already: get_snags has the job's snags.")
+            } else {
+                if waited >= 3, !woken {
+                    wake()
+                    woken = true
+                }
+                if waited >= startLimit {
+                    requests.withdraw(id)
+                    return .problem("Snag didn't answer: the app isn't open and couldn't be opened. Ask the owner to open Snag, then try again.")
+                }
+            }
+            sleep(0.5)
+            waited += 0.5
+        }
+        return Reply(text: "Still going: \(last) This can take a few minutes. Call wait_for_snag with request \"\(id.uuidString)\" to carry on waiting.")
     }
 
     /// The longest note kept on a snag.
@@ -358,13 +472,7 @@ public struct AgentServer {
                 queried.append("- [\(Self.short(snag.id))] \(JobSheet.oneLine(snag.title)). Queried because: \(JobSheet.oneLine(snag.query ?? ""))")
             }
             guard !todo.isEmpty else { continue }
-            lines += ["", "## \(JobSheet.oneLine(room.screen ?? room.label))", "",
-                      "Screen id: \(Self.short(room.id)). Screenshot file: \(room.imagePath)", ""]
-            for snag in todo {
-                let box = snag.box
-                let region = "x \(JobSheet.percent(box.x)), y \(JobSheet.percent(box.y)), \(JobSheet.percent(box.w)) wide, \(JobSheet.percent(box.h)) tall"
-                lines.append("- [\(Self.short(snag.id))] **\(JobSheet.oneLine(snag.title))** (\(snag.severity.rawValue)). \(JobSheet.oneLine(snag.detail)) Region: \(region).")
-            }
+            lines += Self.lines(for: room, snags: todo)
         }
         if !waiting.isEmpty {
             lines += ["", "## Already reported fixed", "", "Waiting for the owner to check. Leave these alone unless asked."] + waiting
@@ -373,6 +481,18 @@ public struct AgentServer {
             lines += ["", "## Already queried", "", "An agent doubted these and the owner hasn't ruled yet. Don't fix or query them again."] + queried
         }
         return Reply(text: lines.joined(separator: "\n"))
+    }
+
+    /// One screen's heading and these snags of its, as an agent is given them.
+    static func lines(for room: Room, snags: [Snag]) -> [String] {
+        var lines = ["", "## \(JobSheet.oneLine(room.screen ?? room.label))", "",
+                     "Screen id: \(short(room.id)). Screenshot file: \(room.imagePath)", ""]
+        for snag in snags {
+            let box = snag.box
+            let region = "x \(JobSheet.percent(box.x)), y \(JobSheet.percent(box.y)), \(JobSheet.percent(box.w)) wide, \(JobSheet.percent(box.h)) tall"
+            lines.append("- [\(short(snag.id))] **\(JobSheet.oneLine(snag.title))** (\(snag.severity.rawValue)). \(JobSheet.oneLine(snag.detail)) Region: \(region).")
+        }
+        return lines
     }
 
     func getScreenshot(_ screen: String?) -> Reply {
@@ -430,9 +550,14 @@ public struct AgentServer {
         return Reply(text: "Queried: \(JobSheet.oneLine(snag.title)). It stays open in Snag, with your reason, until the owner rules. Leave the code for it as it is.")
     }
 
-    /// The prompt the owner pastes where their agent is.
-    public static func prompt(job: String) -> String {
-        "Fix the open snags on the \"\(JobSheet.oneLine(job))\" job in Snag. Use the snag MCP server: get_snags for the list, get_screenshot to look at each screen before changing anything, then mark_fixed with the ids of the ones you fixed and a note of what you changed. If the code shows one is deliberate or shouldn't be changed, use query_snag with your reason instead of fixing or skipping it."
+    /// The prompt the owner pastes where their agent is. For a site, it has the agent check its own
+    /// fixes, so the owner isn't the one carrying snags back and forth.
+    public static func prompt(job: String, web: Bool = false) -> String {
+        var text = "Fix the open snags on the \"\(JobSheet.oneLine(job))\" job in Snag. Use the snag MCP server: get_snags for the list, get_screenshot to look at each screen before changing anything, then mark_fixed with the ids of the ones you fixed and a note of what you changed. If the code shows one is deliberate or shouldn't be changed, use query_snag with your reason instead of fixing or skipping it."
+        if web {
+            text += " When you've marked your fixes, call look_again (give the address the site runs at on this Mac the first time) so he checks them, and keep going until nothing you fixed is still there."
+        }
+        return text
     }
 
     /// What to run so Claude Code, in every project on this Mac, can reach Snag.

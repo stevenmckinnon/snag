@@ -190,7 +190,18 @@ enum AgentStdio {
     static func runIfAsked(_ arguments: [String]) -> Bool {
         guard arguments.contains("--mcp") else { return false }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
-        let server = AgentServer(version: version)
+        var server = AgentServer(version: version)
+        // A request for the app to inspect something needs the app: open it, behind everything, if
+        // it isn't answering. Not in a test launch, which keeps its data elsewhere and runs its own.
+        let bundle = Bundle.main.bundlePath
+        if bundle.hasSuffix(".app"), !AppFolders.isOverridden {
+            server.wake = {
+                let open = Process()
+                open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+                open.arguments = ["-g", bundle]
+                try? open.run()
+            }
+        }
         while let line = readLine(strippingNewline: true) {
             guard !line.trimmingCharacters(in: .whitespaces).isEmpty, let reply = server.handle(line: line) else { continue }
             FileHandle.standardOutput.write(Data((reply + "\n").utf8))

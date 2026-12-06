@@ -116,6 +116,8 @@ enum SnailLines {
     }
     static let missedNoted = "Fair. That's one I'll be marked on."
     static let noted = "Noted. Won't raise that on this job again."
+    static func agentAsked(_ site: String) -> String { "Your agent's asked me to look at \(site). On it." }
+    static func agentAllowed(_ count: Int) -> String { "Right. Your agent can have another \(count) out of me." }
     static let promptCopied = "Prompt's on your clipboard. Paste it where your agent is."
 
     static func agentSaid(fixed: Int, queried: Int) -> String {

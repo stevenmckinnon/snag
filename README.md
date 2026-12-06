@@ -105,8 +105,25 @@ with its own MCP settings. The server is this app run as `Snag --mcp`. Its tools
   rule: "Not a snag" agrees and is remembered for that job; "Still a snag" puts it back on the agent's list.
   An agent can't dismiss a snag or add to the "not a snag" list itself.
 
-The server only reads your jobs. What an agent reports goes in an inbox folder that the app takes in, so it
-works whether or not Snag is open. Snag still never edits code.
+For a website, an agent can run a whole round without you carrying anything back and forth:
+
+- `inspect_page`: he captures a page top to bottom (phone and desktop unless told) and inspects it. The
+  screens go on the site's job; a local address goes on the job the agent names, or the one known to run
+  there. A page that already has open snags is not inspected again, so an agent can't lose them that way.
+- `look_again`: after `mark_fixed`, he loads the job's pages afresh from its local address and checks every
+  reported fix. What's gone is ticked off; what's still there goes back on the agent's list.
+- `wait_for_snag`: carries on waiting for either of those when it takes longer than one call.
+
+So "snag localhost:3000 and fix what's wrong" in your agent is enough: it inspects, fixes, checks, and
+repeats. You open Snag afterwards to rule on what's left. Each screen is a paid Claude Code call you
+didn't press a button for, so there is a cap: 40 screens a job (Settings › Agents), after which he refuses
+the agent until you press "Allow more" on the job's snag list. Handing a job over starts the count again.
+Settings › Agents can turn this off altogether. Screenshots of an app can't be taken again by him, so
+those still wait for you.
+
+The server only reads your jobs. What an agent reports goes in an inbox folder, and what it asks him to
+do goes in a requests folder; the app takes both in. Reports work whether or not Snag is open; a request
+needs the app, which the server opens if it isn't. Snag still never edits code.
 
 Prefer the old way? Settings › Agents › Hand over by › Opening Claude Code in Terminal.
 

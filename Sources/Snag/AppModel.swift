@@ -58,6 +58,7 @@ final class AppModel: ObservableObject {
         // The inbox sits beside the jobs it is about, so a test launch never reads the owner's.
         self.rulings = RulingStore(folder: store.file.deletingLastPathComponent().appendingPathComponent("rulings", isDirectory: true))
         self.inbox = ClaimInbox(folder: store.file.deletingLastPathComponent().appendingPathComponent("inbox", isDirectory: true))
+        self.requests = RequestBox(folder: store.file.deletingLastPathComponent().appendingPathComponent("requests", isDirectory: true))
         if restore {
             let saved = store.restore()
             book = saved.book
@@ -76,6 +77,7 @@ final class AppModel: ObservableObject {
         if restore {
             keepEarlierRulings()
             watchInbox()
+            watchRequests()
         }
         // Closing the window while he's watching leaves him on his perch; otherwise it quits Snag.
         if restore { AppDelegate.isWatching = { [weak self] in self?.watcher.window != nil } }
@@ -592,6 +594,206 @@ final class AppModel: ObservableObject {
         says = SnailLines.agentSaid(fixed: fixed, queried: queried)
     }
 
+    // MARK: What an agent asks him to do
+
+    private let requests: RequestBox
+    private var requestSource: DispatchSourceFileSystemObject?
+    private var agentQueue: [AgentRequest] = []
+    private var agentWork: Task<Void, Never>?
+
+    /// Take in requests left by `Snag --mcp` (inspect this page, look again at that job), now and
+    /// whenever more arrive. One at a time: each drives the same capture window.
+    private func watchRequests() {
+        try? FileManager.default.createDirectory(at: requests.folder, withIntermediateDirectories: true)
+        requests.sweep()
+        takeRequests()
+        let descriptor = open(requests.folder.path, O_EVTONLY)
+        guard descriptor >= 0 else { return }
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: .write, queue: .main)
+        source.setEventHandler { [weak self] in
+            MainActor.assumeIsolated { self?.takeRequests() }
+        }
+        source.setCancelHandler { close(descriptor) }
+        source.resume()
+        requestSource = source
+    }
+
+    private func takeRequests() {
+        let new = requests.drain()
+        guard !new.isEmpty else { return }
+        for request in new { requests.report(AgentStatus(.working, "Snag has it and will start shortly."), for: request.id) }
+        agentQueue += new
+        guard agentWork == nil else { return }
+        agentWork = Task { [weak self] in
+            while let next = self?.nextAgentRequest() {
+                guard let self else { return }
+                let status = await self.serve(next)
+                self.requests.report(status, for: next.id)
+            }
+            self?.agentWork = nil
+        }
+    }
+
+    private func nextAgentRequest() -> AgentRequest? {
+        agentQueue.isEmpty ? nil : agentQueue.removeFirst()
+    }
+
+    private func serve(_ request: AgentRequest) async -> AgentStatus {
+        guard Preferences.agentsMayInspect else {
+            return AgentStatus(.failed, "The owner has turned off inspections at an agent's request (Snag › Settings › Agents). Work from get_snags, and leave checking to the owner.")
+        }
+        switch request.kind {
+        case .inspect: return await serveInspect(request)
+        case .lookAgain: return await serveLookAgain(request)
+        }
+    }
+
+    /// How many more screens an agent may have inspected on this job before the owner is asked.
+    private func agentScreensLeft(on id: Job.ID) -> Int {
+        max(0, Preferences.agentScreenLimit - (book.job(id)?.agentScreens ?? 0))
+    }
+
+    /// True when an agent has used up what the owner allows on the open job.
+    var agentAtLimit: Bool { job.agentScreens >= Preferences.agentScreenLimit }
+
+    func allowAgentMore() {
+        book.allowAgentScreens(for: book.openID)
+        says = SnailLines.agentAllowed(Preferences.agentScreenLimit)
+    }
+
+    private func serveInspect(_ request: AgentRequest) async -> AgentStatus {
+        guard let url = request.url.flatMap(WebShot.address(from:)) else {
+            return AgentStatus(.failed, request.url.flatMap(WebShot.addressProblem) ?? "That isn't a web address.")
+        }
+        let jobID: Job.ID
+        switch AgentWork.target(url: url, named: request.job, in: book) {
+        case .failure(let refusal): return AgentStatus(.failed, refusal.message)
+        case .success(.job(let id)): jobID = id
+        case .success(.new(let name, let source)): jobID = book.ensureJob(source: source, name: name)
+        }
+        guard let job = book.job(jobID) else { return AgentStatus(.failed, "That job has gone.") }
+        let left = agentScreensLeft(on: jobID)
+        guard left > 0 else { return AgentStatus(.failed, AgentWork.overLimit(Preferences.agentScreenLimit, job: job.displayName)) }
+        // An agent working on the site knows where it runs: keep it for the look agains to come.
+        let host = url.port.map { "\(url.host ?? ""):\($0)" } ?? (url.host ?? "the page")
+        if AgentWork.isLocal(url), job.localAddress == nil { book.setLocalAddress("\(url.scheme ?? "http")://\(host)", for: jobID) }
+
+        let sizes = AgentWork.sizes(request.sizes)
+        let earlier = job.round.rooms.filter { room in
+            room.webOrigin.map { AgentWork.samePage($0, as: url) && sizes.contains($0.size) } ?? false
+        }
+        if earlier.contains(where: { $0.state == .waiting || $0.state == .inspecting }) {
+            return AgentStatus(.failed, "He is inspecting that page already. Use get_snags when he has finished.")
+        }
+        let open = earlier.reduce(0) { $0 + $1.openSnags.count }
+        guard open == 0 else {
+            return AgentStatus(.failed, "That page already has \(open) open \(open == 1 ? "snag" : "snags") on \"\(job.displayName)\" (get_snags lists them). Inspecting it afresh would lose them. Fix them, mark_fixed, and use look_again to have them checked.")
+        }
+
+        says = SnailLines.agentAsked(host)
+        requests.report(AgentStatus(.working, "Capturing \(host)."), for: request.id)
+        var capture = WebCapture.Request(url: url)
+        capture.sizes = sizes
+        capture.wholePage = true
+        if let look = earlier.first?.webOrigin?.look { capture.appearance = look }
+        let outcome: WebCapture.Outcome
+        do {
+            outcome = try await WebCapture().run(capture)
+        } catch {
+            return AgentStatus(.failed, "Couldn't capture \(host): \(error.localizedDescription) If it is a dev server, check it is running.")
+        }
+        var notes = outcome.notes
+        var files = outcome.files
+        if files.count > left {
+            files[left...].forEach { try? FileManager.default.removeItem(at: $0) }
+            notes.append("\(files.count - left) more \(files.count - left == 1 ? "screen was" : "screens were") captured than the owner's limit for agents allows, and left out.")
+            files = Array(files.prefix(left))
+        }
+        guard !files.isEmpty else { return AgentStatus(.failed, "Nothing was captured from \(host).") }
+        let rooms = files.map { file in
+            Room(imagePath: file.path, web: outcome.origins[file.standardizedFileURL.path])
+        }
+        book.add(rooms, to: jobID, replacing: Set(earlier.map(\.id)))
+        book.noteAgentScreens(rooms.count, for: jobID)
+        if jobID == book.openID {
+            putSampleAway()
+            if selectedRoom == nil || earlier.contains(where: { $0.id == selectedRoom }) { selectedRoom = rooms.first?.id }
+        }
+        inspect()
+
+        let ids = rooms.map(\.id)
+        func unfinished() -> Int {
+            ids.filter { id in book.room(id).map { $0.state == .waiting || $0.state == .inspecting } ?? false }.count
+        }
+        var waited = 0.0
+        while unfinished() > 0, waited < 900 {
+            requests.report(AgentStatus(.working, "Inspected \(ids.count - unfinished()) of \(ids.count) screens."), for: request.id)
+            try? await Task.sleep(for: .seconds(0.5))
+            waited += 0.5
+        }
+        let done = ids.compactMap { book.room($0) }
+        if agentScreensLeft(on: jobID) == 0 { notes.append("That uses up what the owner allows an agent to have inspected on this job. A look_again will be refused until they allow more in Snag.") }
+        return AgentStatus(.done, AgentWork.inspected(done, job: book.job(jobID)?.displayName ?? job.displayName, notes: notes))
+    }
+
+    private func serveLookAgain(_ request: AgentRequest) async -> AgentStatus {
+        let job: Job
+        switch AgentWork.jobToLookAgain(named: request.job, in: book) {
+        case .failure(let refusal): return AgentStatus(.failed, refusal.message)
+        case .success(let found): job = found
+        }
+        if let address = request.address {
+            guard WebShot.address(from: address) != nil else {
+                return AgentStatus(.failed, WebShot.addressProblem(address) ?? "That isn't a web address.")
+            }
+            book.setLocalAddress(address, for: job.id)
+        }
+        let claimed = job.round.rooms.filter { $0.state == .done && $0.snags.contains(where: \.isClaimed) }
+        guard !claimed.isEmpty else {
+            return AgentStatus(.failed, "Nothing on \"\(job.displayName)\" is reported fixed. Use mark_fixed on what you fixed first, then look_again.")
+        }
+        let web = claimed.filter { $0.webOrigin != nil }
+        var notes: [String] = []
+        if web.count < claimed.count {
+            let others = claimed.count - web.count
+            notes.append("\(others) \(others == 1 ? "screen with a reported fix is a screenshot" : "screens with reported fixes are screenshots") of an app, which he can't take again himself. The owner looks again at \(others == 1 ? "it" : "those") in Snag.")
+        }
+        guard !web.isEmpty else {
+            return AgentStatus(.failed, "The screens with reported fixes on \"\(job.displayName)\" are screenshots of an app, not web pages, so he can't take them again himself. The owner looks again at those in Snag.")
+        }
+        guard let local = book.job(job.id)?.localAddress, WebShot.address(from: local) != nil else {
+            return AgentStatus(.failed, "Say where \"\(job.displayName)\" runs on this Mac: call look_again again with address, for example localhost:3000.")
+        }
+        let left = agentScreensLeft(on: job.id)
+        guard left > 0 else { return AgentStatus(.failed, AgentWork.overLimit(Preferences.agentScreenLimit, job: job.displayName)) }
+        let rooms = Array(web.prefix(left))
+        if rooms.count < web.count { notes.append("\(web.count - rooms.count) more \(web.count - rooms.count == 1 ? "screen wasn't" : "screens weren't") looked at: the owner's limit for agents on this job is reached.") }
+
+        var asked: [Room.ID: [Snag.ID]] = [:]
+        for (index, room) in rooms.enumerated() {
+            requests.report(AgentStatus(.working, "Looking again at screen \(index + 1) of \(rooms.count)."), for: request.id)
+            asked[room.id] = room.openSnags.map(\.id)
+            recheck(room.id, forAgent: true)
+            await recheckTasks[room.id]?.value
+            book.noteAgentScreens(1, for: job.id)
+            // A dev server that's down fails every screen the same way: stop at the first.
+            if let problem { return AgentStatus(.failed, problem) }
+        }
+        var gone: [Snag] = []
+        var still: [(room: Room, snags: [Snag])] = []
+        var unchecked = 0
+        for room in rooms {
+            guard let now = book.room(room.id) else { continue }
+            let ids = Set(asked[room.id] ?? [])
+            gone += now.snags.filter { ids.contains($0.id) && $0.status == .fixed }
+            // Still marked as reported: he couldn't match the page to the screen, so nothing was decided.
+            unchecked += now.snags.filter { ids.contains($0.id) && $0.isClaimed }.count
+            still.append((now, now.openSnags.filter { ids.contains($0.id) && !$0.isClaimed }))
+        }
+        says = SnailLines.rechecked(fixed: gone.count, left: still.reduce(0) { $0 + $1.snags.count })
+        return AgentStatus(.done, AgentWork.lookedAgain(job: job.displayName, gone: gone, still: still, unchecked: unchecked, notes: notes))
+    }
+
     // MARK: Deciding
 
     func mark(_ snagID: Snag.ID, in roomID: Room.ID, as status: SnagStatus) {
@@ -628,20 +830,22 @@ final class AppModel: ObservableObject {
 
     /// Look at a screen again and tick off what's been fixed. If it's the screen on the watched window,
     /// take a new capture of it first; otherwise re-read the same file.
-    func recheck(_ roomID: Room.ID) {
-        guard let index = round.rooms.firstIndex(where: { $0.id == roomID }), !rechecking.contains(roomID),
-              round.rooms[index].state == .done else { return }
-        let open = round.rooms[index].openSnags
+    /// `forAgent`: an agent asked, so the screen may be on a job that isn't open and the owner is
+    /// never shown a dialog; the job's local address has to be known already.
+    func recheck(_ roomID: Room.ID, forAgent: Bool = false) {
+        guard let room = book.room(roomID), !rechecking.contains(roomID), room.state == .done else { return }
+        let open = room.openSnags
         guard !open.isEmpty else { return }
         clearMessages()
-        let screen = round.rooms[index].screen
-        let oldPath = round.rooms[index].imagePath
-        let liveWindow = (roomID == currentWatched) ? watcher.window : nil
+        let screen = room.screen
+        let oldPath = room.imagePath
+        let liveWindow = (roomID == currentWatched && !forAgent) ? watcher.window : nil
         // A web capture is taken again from where the owner's fix shows: their own machine.
-        let origin = liveWindow == nil ? round.rooms[index].webOrigin : nil
+        let origin = liveWindow == nil ? room.webOrigin : nil
         var webAddress: URL?
         if let origin {
-            guard let local = localAddress(asking: true), let address = origin.address(onLocal: local) else { return }
+            let local = forAgent ? book.jobID(forRoom: roomID).flatMap { book.job($0)?.localAddress } : localAddress(asking: true)
+            guard let local, let address = origin.address(onLocal: local) else { return }
             webAddress = address
         }
         if liveWindow == nil, origin == nil, !FileManager.default.fileExists(atPath: oldPath) {
@@ -874,7 +1078,10 @@ final class AppModel: ObservableObject {
         }
         guard Preferences.handOverInTerminal else {
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(AgentServer.prompt(job: job.displayName), forType: .string)
+            let web = Preferences.agentsMayInspect && round.rooms.contains { $0.webOrigin != nil && !$0.openSnags.isEmpty }
+            NSPasteboard.general.setString(AgentServer.prompt(job: job.displayName, web: web), forType: .string)
+            // Handing over is the owner asking for a round of work: the agent's allowance starts again.
+            book.allowAgentScreens(for: book.openID)
             says = SnailLines.promptCopied
             if !Preferences.agentSetUp {
                 notice = "Prompt copied. Your agent has to be connected to Snag first: Settings › Agents has the one line to add."
@@ -1069,6 +1276,21 @@ enum Preferences {
     static var agentSetUp: Bool {
         get { defaults.bool(forKey: "agentSetUp") }
         set { defaults.set(newValue, forKey: "agentSetUp") }
+    }
+
+    /// Whether an agent may have him capture and inspect pages, and check its fixes, by itself.
+    static var agentsMayInspect: Bool {
+        get { defaults.object(forKey: "agentsMayInspect") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "agentsMayInspect") }
+    }
+
+    /// The most screens an agent may have inspected on one job before the owner is asked.
+    static var agentScreenLimit: Int {
+        get {
+            let value = defaults.integer(forKey: "agentScreenLimit")
+            return value > 0 ? min(max(value, AgentWork.limitRange.lowerBound), AgentWork.limitRange.upperBound) : AgentWork.defaultLimit
+        }
+        set { defaults.set(newValue, forKey: "agentScreenLimit") }
     }
 
     static var projectFolder: String? {

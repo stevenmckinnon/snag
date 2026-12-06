@@ -13,6 +13,9 @@ public struct Job: Codable, Equatable, Identifiable, Sendable {
     /// Where this site runs on the owner's Mac ("localhost:3000"). A look again loads a web capture's
     /// page from here, because a fix shows there long before it is live. Asked for the first time.
     public var localAddress: String?
+    /// Screens he has inspected or looked at again because an agent asked, since the owner last
+    /// allowed more. Each is a paid call the owner didn't press a button for, so it is capped.
+    public var agentScreens: Int = 0
     public var round: WalkRound
 
     public init(id: UUID = UUID(), name: String = "", source: String? = nil, projectFolder: String? = nil,
@@ -21,7 +24,7 @@ public struct Job: Codable, Equatable, Identifiable, Sendable {
         self.localAddress = localAddress; self.round = round
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, source, projectFolder, localAddress, round }
+    enum CodingKeys: String, CodingKey { case id, name, source, projectFolder, localAddress, agentScreens, round }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -30,6 +33,7 @@ public struct Job: Codable, Equatable, Identifiable, Sendable {
         source = (try? c.decodeIfPresent(String.self, forKey: .source)) ?? nil
         projectFolder = (try? c.decodeIfPresent(String.self, forKey: .projectFolder)) ?? nil
         localAddress = (try? c.decodeIfPresent(String.self, forKey: .localAddress)) ?? nil
+        agentScreens = (try? c.decodeIfPresent(Int.self, forKey: .agentScreens)) ?? 0
         round = (try? c.decode(WalkRound.self, forKey: .round)) ?? WalkRound()
     }
 
@@ -186,6 +190,51 @@ public struct JobBook: Codable, Equatable, Sendable {
     public mutating func setLocalAddress(_ address: String?, for id: Job.ID) {
         guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
         jobs[index].localAddress = address
+    }
+
+    // MARK: Work an agent asked for, on a job that needn't be the open one
+
+    /// The job this site's screens belong on, made if there isn't one, without opening it: the owner
+    /// may be looking at something else.
+    @discardableResult
+    public mutating func ensureJob(source: String?, name: String) -> Job.ID {
+        if let source, let found = jobs.first(where: { $0.source == source }) { return found.id }
+        if let index = jobs.firstIndex(where: { !$0.name.isEmpty && Self.same($0.name, name) }) {
+            if jobs[index].source == nil, let source { jobs[index].source = source }
+            return jobs[index].id
+        }
+        let job = Job(name: uniqueName(name), source: source)
+        if open.isBlank {
+            var adopted = job
+            adopted.id = openID
+            jobs[openIndex] = adopted
+            return openID
+        }
+        jobs.append(job)
+        return job.id
+    }
+
+    /// Put new screens on a job, taking the place of earlier captures of the same page.
+    public mutating func add(_ rooms: [Room], to id: Job.ID, replacing old: Set<Room.ID> = []) {
+        guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
+        jobs[index].round.rooms.removeAll { old.contains($0.id) }
+        jobs[index].round.rooms += rooms
+        if !rooms.isEmpty { jobs[index].round.signedOffAt = nil }
+    }
+
+    public mutating func noteAgentScreens(_ count: Int, for id: Job.ID) {
+        guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
+        jobs[index].agentScreens += max(0, count)
+    }
+
+    /// The owner says an agent may have him inspect this job's screens again, up to the limit.
+    public mutating func allowAgentScreens(for id: Job.ID) {
+        guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
+        jobs[index].agentScreens = 0
+    }
+
+    public func jobID(forRoom id: Room.ID) -> Job.ID? {
+        jobs.first { $0.round.rooms.contains { $0.id == id } }?.id
     }
 
     /// Take a job away. If it was the open one, the one before it opens (or a blank one, if it was the last).

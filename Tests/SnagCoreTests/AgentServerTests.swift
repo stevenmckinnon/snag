@@ -57,7 +57,7 @@ final class AgentServerTests: XCTestCase {
 
         XCTAssertNil(server.handle(line: #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#))
         let tools = (ask(server, "tools/list")["result"] as! [String: Any])["tools"] as! [[String: Any]]
-        XCTAssertEqual(tools.map { $0["name"] as! String }, ["list_jobs", "get_snags", "get_screenshot", "mark_fixed", "query_snag"])
+        XCTAssertEqual(tools.map { $0["name"] as! String }, ["list_jobs", "get_snags", "get_screenshot", "mark_fixed", "query_snag", "inspect_page", "look_again", "wait_for_snag"])
         XCTAssertNotNil(ask(server, "nope")["error"])
         XCTAssertNotNil(ask(server, "tools/call", ["name": "nope"])["error"])
         XCTAssertTrue(server.handle(line: "not json")!.contains("-32700"))

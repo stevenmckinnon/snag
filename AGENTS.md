@@ -29,8 +29,12 @@ Native macOS app, SwiftUI, SwiftPM, macOS 14+. No third-party dependencies.
   the owner saying so; the tests guard it. Snag never edits the owner's code. The hand-over is
   a prompt for the owner's own agent, which reaches Snag through its MCP server (`Snag --mcp`,
   `AgentServer.swift`): the server only reads `jobs.json`, and what an agent reports goes through the
-  inbox folder for the app to take in. Don't give the server a tool that writes anywhere else, or one that lets an agent dismiss a snag or add to the
-  "not a snag" list: an agent may only query, and the owner rules.
+  inbox folder for the app to take in. Work an agent asks for (`inspect_page`, `look_again`) goes through the
+  requests folder the same way and is done by the running app (`AgentRequests.swift`, `serveInspect` and
+  `serveLookAgain` in `AppModel`), never by the server. Don't give the server a tool that writes anywhere else, or one that lets an agent dismiss a snag or add to the
+  "not a snag" list: an agent may only query, and the owner rules. Agent-requested inspections are paid calls
+  nobody pressed a button for: keep them counted against the job's cap (`Job.agentScreens`), never show the
+  owner a dialog for one, and never let a fresh inspection replace screens that have open snags.
 - A dismissal is about one element on one job, so it is only sent back to that job's inspections
   (`NotSnagStore.lines(forJob:)`, newest `Rubric.maxNotSnagsInPrompt`). A lesson for every job is a rule
   in the taste, and only the owner adds one (`Dismissals`, Settings › Not a snag › Sum these up…). A rule

@@ -9,6 +9,8 @@ struct SettingsView: View {
     @AppStorage("watchAutomatically") private var watchAutomatically = false
     @AppStorage("handOverInTerminal") private var handOverInTerminal = false
     @AppStorage("agentSetUp") private var agentSetUp = false
+    @AppStorage("agentsMayInspect") private var agentsMayInspect = true
+    @AppStorage("agentScreenLimit") private var agentScreenLimit = AgentWork.defaultLimit
     @State private var copiedSetup: String?
     @State private var taste = ""
     @State private var savedTaste = ""
@@ -93,6 +95,17 @@ struct SettingsView: View {
                     }
                 }
                 Text("For an app with its own MCP settings: paste this where it lists its servers.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Section("Working by itself") {
+                Toggle("Let an agent have him inspect pages and check its fixes", isOn: $agentsMayInspect)
+                Text(agentsMayInspect
+                     ? "A connected agent can ask him to capture and inspect a web page, and to look again after it has fixed something, so a round runs without you carrying snags back and forth. You still rule on what's left. Each screen is a Claude Code call on your account."
+                     : "An agent can read snags and report fixes. Capturing, inspecting and looking again stay with you.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Stepper("At most \(agentScreenLimit) screens a job before you're asked", value: $agentScreenLimit, in: 5...200, step: 5)
+                    .disabled(!agentsMayInspect)
+                Text("About \(WebShot.costEstimate(screens: agentScreenLimit)) at most. After that he refuses the agent until you allow more on the job's snag list. Handing a job over starts the count again.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section("Handing over") {
