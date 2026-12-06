@@ -29,19 +29,6 @@ public struct TasteStore: Sendable {
     }
 }
 
-public extension NotSnagStore {
-    func save(_ lines: [String]) throws {
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(lines).write(to: file, options: .atomic)
-    }
-
-    /// Take one line off the list as it is on disk now, so anything added since the list was shown
-    /// (from the main window, while Settings is open) isn't lost.
-    func forget(_ line: String) throws {
-        try save(load().filter { $0 != line })
-    }
-}
-
 /// The walk-round in progress, kept between launches.
 public struct WalkRoundStore: Sendable {
     public let file: URL

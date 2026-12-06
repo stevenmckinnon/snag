@@ -13,7 +13,13 @@ struct SettingsView: View {
     @State private var taste = ""
     @State private var savedTaste = ""
     @State private var tasteProblem: String?
-    @State private var notSnags: [String] = []
+    @State private var dismissed: [NotSnagStore.Entry] = []
+    @State private var summing = false
+    @State private var sumProblem: String?
+    @State private var proposals: [Dismissals.Proposal]?
+    @State private var chosen: Set<String> = []
+    @State private var forgetting: Forgetting?
+    @State private var added: Int?
 
     var body: some View {
         TabView {
@@ -172,31 +178,146 @@ struct SettingsView: View {
 
     private var notSnagsTab: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Things you've told him aren't snags. He's shown the most recent \(Rubric.maxNotSnagsInPrompt) on every inspection.")
+            Text("Things you've told him aren't snags. He's only reminded of a job's own, the most recent \(Rubric.maxNotSnagsInPrompt), so he doesn't raise them there again. To teach him something for every job, sum them up into rules.")
                 .font(.callout).foregroundStyle(.secondary)
-            if notSnags.isEmpty {
+                .fixedSize(horizontal: false, vertical: true)
+            if dismissed.isEmpty {
                 Text("Nothing yet. Press \"Not a snag\" on anything he raises that you don't agree with.")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
+                if let proposals {
+                    // The rules take the list's place while he chooses, so the window doesn't overflow.
+                    ScrollView { proposed(proposals) }
+                        .frame(maxHeight: .infinity)
+                } else {
                 List {
-                    ForEach(Array(notSnags.enumerated()), id: \.offset) { index, line in
-                        HStack(alignment: .top) {
-                            Text(line).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
-                            Spacer()
-                            Button("Forget") {
-                                try? model.notSnags.forget(line)
-                                notSnags = model.notSnags.load()
+                    ForEach(NotSnagStore.grouped(dismissed), id: \.jobID) { group in
+                        DisclosureGroup {
+                            ForEach(Array(group.lines.enumerated()), id: \.offset) { _, line in
+                                HStack(alignment: .top) {
+                                    Text(line).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+                                    Spacer()
+                                    Button("Forget") {
+                                        try? model.notSnags.forget(line, jobID: group.jobID)
+                                        dismissed = model.notSnags.entries()
+                                    }
+                                    .help("He may raise this again")
+                                }
                             }
-                            .help("He may raise this sort of thing again")
+                        } label: {
+                            HStack {
+                                Text(group.name).font(.system(size: 13, weight: .semibold))
+                                Text("\(group.lines.count)").foregroundStyle(.secondary)
+                                if group.jobID == nil {
+                                    Text("from before jobs; he isn't reminded of these").font(.callout).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button("Forget all") { forgetting = Forgetting(jobID: group.jobID, name: group.name, count: group.lines.count) }
+                                    .controlSize(.small)
+                            }
                         }
                     }
                 }
                 .listStyle(.inset)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
+                }
+                HStack {
+                    if let sumProblem {
+                        Text(sumProblem).font(.callout).foregroundStyle(Theme.major).fixedSize(horizontal: false, vertical: true)
+                    } else if let added {
+                        Text("Added \(added) to What's a snag. He follows \(added == 1 ? "it" : "them") from the next inspection.")
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("Summing up is one Claude Code call, words only. Nothing changes until you choose.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if summing { ProgressView().controlSize(.small) }
+                    Button(summing ? "Summing up…" : "Sum these up…") { sumUp() }
+                        .disabled(summing || proposals != nil || dismissed.count < 2)
+                        .help("Looks for general rules in what you've dismissed, for you to approve")
+                }
             }
         }
         .padding(20)
-        .onAppear { notSnags = model.notSnags.load() }
+        .onAppear { dismissed = model.notSnags.entries() }
+        .confirmationDialog(forgetting.map { "Forget all \($0.count) dismissed on \($0.name)?" } ?? "",
+                            isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),
+                            presenting: forgetting) { group in
+            Button("Forget all", role: .destructive) {
+                try? model.notSnags.forgetAll(jobID: group.jobID)
+                dismissed = model.notSnags.entries()
+            }
+        } message: { _ in
+            Text("He may raise them again. This can't be undone.")
+        }
+    }
+
+    private struct Forgetting { var jobID: UUID?; var name: String; var count: Int }
+
+    /// Rules found in the dismissals, for the owner to pick from. Only ticked ones are added.
+    private func proposed(_ proposals: [Dismissals.Proposal]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if proposals.isEmpty {
+                Text("No general rule in these: each is about one thing on one screen.")
+                    .font(.callout)
+            } else {
+                Text("Rules he could follow on every job. Tick the ones you agree with.")
+                    .font(.callout.weight(.semibold))
+                ForEach(proposals, id: \.rule) { proposal in
+                    Toggle(isOn: Binding(get: { chosen.contains(proposal.rule) },
+                                         set: { if $0 { chosen.insert(proposal.rule) } else { chosen.remove(proposal.rule) } })) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(proposal.rule).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+                            Text("From \(proposal.covers) of your dismissals").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            HStack {
+                Spacer()
+                Button(proposals.isEmpty ? "Close" : "Discard") { self.proposals = nil; chosen = [] }
+                if !proposals.isEmpty {
+                    Button(chosen.isEmpty ? "Add to What's a snag" : "Add \(chosen.count) to What's a snag") { addChosen(from: proposals) }
+                        .disabled(chosen.isEmpty)
+                        .keyboardShortcut(.defaultAction)
+                }
+            }
+        }
+        .padding(10)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: .separatorColor)))
+    }
+
+    private func sumUp() {
+        summing = true
+        sumProblem = nil
+        added = nil
+        let lines = dismissed.map(\.line), taste = model.taste.load()
+        Task {
+            defer { summing = false }
+            do {
+                let found = try await Dismissals.ask(lines: lines, taste: taste, model: Preferences.model)
+                proposals = found
+                // Nothing is ticked for them: a rule that hides things should be a deliberate choice.
+                chosen = []
+            } catch {
+                sumProblem = "Couldn't sum them up: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func addChosen(from proposals: [Dismissals.Proposal]) {
+        let rules = proposals.map(\.rule).filter(chosen.contains)
+        do {
+            try model.taste.save(Dismissals.adding(rules, to: model.taste.load()))
+            loadTaste()
+            added = rules.count
+            self.proposals = nil
+            chosen = []
+        } catch {
+            sumProblem = "Couldn't save the rules: \(error.localizedDescription)"
+        }
     }
 }

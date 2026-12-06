@@ -145,7 +145,7 @@ enum DevInspect {
         let done = DispatchSemaphore(value: 0)
         Task.detached {
             var round = WalkRound(rooms: images.map { Room(imagePath: $0.path) })
-            let rubric = Rubric(notSnags: NotSnagStore().load())
+            let rubric = Rubric()
             for index in round.rooms.indices {
                 do {
                     round.rooms[index].take(try await ClaudeCLI.inspect(imagePath: round.rooms[index].imagePath, rubric: rubric))

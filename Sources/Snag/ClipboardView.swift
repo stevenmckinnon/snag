@@ -306,7 +306,7 @@ struct SnagRow: View {
                     } else {
                         Button("Fixed") { mark(.fixed) }
                         Button("Not a snag") { mark(.notASnag) }
-                            .help("Dismiss it, and stop him raising this sort of thing")
+                            .help("Dismiss it. He won't raise it on this job again, and it can become a rule for every job in Settings › Not a snag.")
                     }
                 }
                 .buttonStyle(PaperButtonStyle(prominent: false, small: true))

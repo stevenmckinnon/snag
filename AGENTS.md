@@ -31,6 +31,10 @@ Native macOS app, SwiftUI, SwiftPM, macOS 14+. No third-party dependencies.
   `AgentServer.swift`): the server only reads `jobs.json`, and what an agent reports goes through the
   inbox folder for the app to take in. Don't give the server a tool that writes anywhere else, or one that lets an agent dismiss a snag or add to the
   "not a snag" list: an agent may only query, and the owner rules.
+- A dismissal is about one element on one job, so it is only sent back to that job's inspections
+  (`NotSnagStore.lines(forJob:)`, newest `Rubric.maxNotSnagsInPrompt`). A lesson for every job is a rule
+  in the taste, and only the owner adds one (`Dismissals`, Settings › Not a snag › Sum these up…). A rule
+  can hide real faults: after adding any, `Snag --rulings --run` is the check, and it costs money, so ask.
 - The owner's screenshots, scorecard cases and jobs (`jobs.json`) live in `~/Library/Application Support/Snag`,
   never in the repository.
 - Nothing is committed, pushed or released without the owner's yes.

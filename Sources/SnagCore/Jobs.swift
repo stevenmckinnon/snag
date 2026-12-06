@@ -224,11 +224,11 @@ public struct JobBook: Codable, Equatable, Sendable {
     }
 
     /// The next screen nobody has started on, marked as being looked at. The open job's go first.
-    public mutating func claimNextWaiting() -> (id: Room.ID, path: String, job: String)? {
+    public mutating func claimNextWaiting() -> (id: Room.ID, path: String, job: String, jobID: Job.ID)? {
         for j in [openIndex] + jobs.indices.filter({ $0 != openIndex }) {
             if let r = jobs[j].round.rooms.firstIndex(where: { $0.state == .waiting }) {
                 jobs[j].round.rooms[r].state = .inspecting
-                return (jobs[j].round.rooms[r].id, jobs[j].round.rooms[r].imagePath, jobs[j].name)
+                return (jobs[j].round.rooms[r].id, jobs[j].round.rooms[r].imagePath, jobs[j].name, jobs[j].id)
             }
         }
         return nil

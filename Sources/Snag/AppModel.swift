@@ -359,7 +359,7 @@ final class AppModel: ObservableObject {
         await withTaskGroup(of: (Room.ID, Result<ClaudeCLI.Reply, Error>).self) { group in
             var running = 0
             while running < width, let next = claimNextWaiting() {
-                let rubric = currentRubric(), model = Preferences.model
+                let rubric = currentRubric(job: next.jobID), model = Preferences.model
                 group.addTask { await Self.look(at: next, rubric: rubric, model: model) }
                 running += 1
             }
@@ -377,7 +377,7 @@ final class AppModel: ObservableObject {
                 }
                 reflectWatched()
                 while running < width, let next = claimNextWaiting() {
-                    let rubric = currentRubric(), model = Preferences.model
+                    let rubric = currentRubric(job: next.jobID), model = Preferences.model
                     group.addTask { await Self.look(at: next, rubric: rubric, model: model) }
                     running += 1
                 }
@@ -388,16 +388,17 @@ final class AppModel: ObservableObject {
     }
 
     /// Read afresh for every screen, so a change in Settings counts from the next screen he starts on.
-    private func currentRubric() -> Rubric {
-        Rubric(taste: taste.load(), notSnags: notSnags.load())
+    /// He is reminded only of what was dismissed on the job the screen is on.
+    private func currentRubric(job: Job.ID) -> Rubric {
+        Rubric(taste: taste.load(), notSnags: notSnags.lines(forJob: job))
     }
 
     /// The next screen nobody has started on, on any job, marked as being looked at.
-    private func claimNextWaiting() -> (id: Room.ID, path: String, job: String)? {
+    private func claimNextWaiting() -> (id: Room.ID, path: String, job: String, jobID: Job.ID)? {
         book.claimNextWaiting()
     }
 
-    private nonisolated static func look(at room: (id: Room.ID, path: String, job: String), rubric: Rubric, model: String?) async -> (Room.ID, Result<ClaudeCLI.Reply, Error>) {
+    private nonisolated static func look(at room: (id: Room.ID, path: String, job: String, jobID: Job.ID), rubric: Rubric, model: String?) async -> (Room.ID, Result<ClaudeCLI.Reply, Error>) {
         do {
             let reply = try await ImageFiles.withReadableCopy(of: room.path) { path in
                 try await TimeLimit.run(seconds: callTimeLimit) {
@@ -614,7 +615,7 @@ final class AppModel: ObservableObject {
             says = SnailLines.sampleNoted
         } else if status == .notASnag {
             do {
-                try notSnags.add(round.rooms[r].snags[s])
+                try notSnags.add(round.rooms[r].snags[s], jobID: job.id, job: job.displayName)
                 says = SnailLines.noted
             } catch {
                 problem = "Couldn't save that to the \"not a snag\" list, so he may raise it again: \(error.localizedDescription)"

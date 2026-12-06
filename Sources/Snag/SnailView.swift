@@ -115,7 +115,7 @@ enum SnailLines {
         "Looked at the lot. \(count) that your agent called fixed \(count == 1 ? "is" : "are") still there, and back on its list."
     }
     static let missedNoted = "Fair. That's one I'll be marked on."
-    static let noted = "Noted. Won't mention that sort of thing again."
+    static let noted = "Noted. Won't raise that on this job again."
     static let promptCopied = "Prompt's on your clipboard. Paste it where your agent is."
 
     static func agentSaid(fixed: Int, queried: Int) -> String {

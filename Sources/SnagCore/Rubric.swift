@@ -4,7 +4,7 @@ import Foundation
 public struct Rubric: Sendable {
     /// The owner's taste. Distilled from faults they've reported on their own apps.
     public var taste: String
-    /// Snags the owner dismissed. Newest last.
+    /// Snags the owner dismissed on the job being inspected. Newest last.
     public var notSnags: [String]
 
     public init(taste: String = Rubric.defaultTaste, notSnags: [String] = []) {
@@ -12,8 +12,9 @@ public struct Rubric: Sendable {
     }
 
     public static let maxSnagsPerRoom = 4
-    /// Only the most recent dismissals go in the prompt, so it doesn't grow without end.
-    public static let maxNotSnagsInPrompt = 40
+    /// Only a job's most recent dismissals go in the prompt. They stop him raising the same thing on the
+    /// same screens; what carries from one job to the next is a rule in the taste, not this list.
+    public static let maxNotSnagsInPrompt = 15
 
     /// Scored against the owner's own reports with `Snag --scorecard`; re-run it before changing this.
     public static let defaultTaste = """
@@ -63,26 +64,162 @@ public struct Rubric: Sendable {
     }
 }
 
-/// The owner's "not a snag" list, kept between walk-rounds.
+/// What the owner has dismissed, each kept with the job it was dismissed on.
 public struct NotSnagStore: Sendable {
+    public struct Entry: Codable, Equatable, Sendable {
+        public var line: String
+        /// Nil for a dismissal from before they were kept by job.
+        public var jobID: UUID?
+        /// The job's name when it was dismissed, for showing.
+        public var job: String?
+
+        public init(line: String, jobID: UUID? = nil, job: String? = nil) {
+            self.line = line; self.jobID = jobID; self.job = job
+        }
+    }
+
     public let file: URL
 
     public init(file: URL = AppFolders.support.appendingPathComponent("not-snags.json")) {
         self.file = file
     }
 
-    public func load() -> [String] {
+    /// Every dismissal, oldest first. An earlier Snag kept only the words; those have no job.
+    public func entries() -> [Entry] {
         guard let data = try? Data(contentsOf: file) else { return [] }
-        return (try? JSONDecoder().decode([String].self, from: data)) ?? []
+        if let entries = try? JSONDecoder().decode([Entry].self, from: data) { return entries }
+        return ((try? JSONDecoder().decode([String].self, from: data)) ?? []).map { Entry(line: $0) }
     }
 
-    public func add(_ snag: Snag) throws {
-        var all = load()
-        let line = "\(snag.title): \(snag.detail)"
-        guard !all.contains(line) else { return }
-        all.append(line)
+    /// Every dismissal's words, whichever job it was on.
+    public func load() -> [String] { entries().map(\.line) }
+
+    /// What was dismissed on this job: all an inspection of it is reminded of.
+    public func lines(forJob id: UUID) -> [String] {
+        entries().filter { $0.jobID == id }.map(\.line)
+    }
+
+    public func save(_ entries: [Entry]) throws {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(all).write(to: file, options: .atomic)
+        try JSONEncoder().encode(entries).write(to: file, options: .atomic)
+    }
+
+    public func add(_ snag: Snag, jobID: UUID? = nil, job: String? = nil) throws {
+        var all = entries()
+        let line = "\(snag.title): \(snag.detail)"
+        guard !all.contains(where: { $0.line == line && $0.jobID == jobID }) else { return }
+        all.append(Entry(line: line, jobID: jobID, job: job))
+        try save(all)
+    }
+
+    /// Take one line off the list as it is on disk now, so anything added since the list was shown
+    /// (from the main window, while Settings is open) isn't lost.
+    public func forget(_ line: String) throws {
+        try save(entries().filter { $0.line != line })
+    }
+
+    /// Take one line off one job's list (or the jobless ones), leaving the same words on other jobs.
+    public func forget(_ line: String, jobID: UUID?) throws {
+        try save(entries().filter { !($0.line == line && $0.jobID == jobID) })
+    }
+
+    /// Forget everything dismissed on one job, or everything from before jobs (`nil`).
+    public func forgetAll(jobID: UUID?) throws {
+        try save(entries().filter { $0.jobID != jobID })
+    }
+
+    /// The list as Settings shows it: by job, most recently added to first, with the jobless ones last.
+    public static func grouped(_ entries: [Entry]) -> [(jobID: UUID?, name: String, lines: [String])] {
+        var order: [UUID?] = []
+        var groups: [UUID?: (name: String, lines: [String])] = [:]
+        for entry in entries.reversed() {
+            if groups[entry.jobID] == nil {
+                order.append(entry.jobID)
+                groups[entry.jobID] = (entry.jobID == nil ? "Earlier" : (entry.job ?? "A job"), [])
+            }
+            groups[entry.jobID]?.lines.append(entry.line)
+        }
+        let sorted = order.filter { $0 != nil } + order.filter { $0 == nil }
+        return sorted.map { ($0, groups[$0]!.name, groups[$0]!.lines) }
+    }
+}
+
+/// Turning dismissals into rules. One dismissal is about one element on one screen; a rule is the
+/// lesson in several of them, which the owner approves before it joins what counts as a snag.
+public enum Dismissals {
+    public static let maxRules = 6
+    /// The most dismissals sent to be summed up, newest kept.
+    public static let maxSent = 80
+    /// How an approved rule starts in the taste, so it reads as something to leave alone.
+    public static let prefix = "- Leave alone: "
+
+    public struct Proposal: Codable, Equatable, Sendable {
+        public var rule: String
+        /// How many of the dismissals it accounts for.
+        public var covers: Int
+    }
+
+    struct Answer: Codable { var rules: [Proposal] }
+
+    public static let schema = """
+    {"type":"object","properties":{"rules":{"type":"array","items":{"type":"object","properties":{"rule":{"type":"string"},"covers":{"type":"integer"}},"required":["rule","covers"]}}},"required":["rules"]}
+    """
+
+    public static func prompt(lines: [String], taste: String) -> String {
+        let list = lines.suffix(maxSent).map { "- \(JobSheet.oneLine($0))" }.joined(separator: "\n")
+        return """
+        An inspector lists visual faults ("snags") on app and website screens. Its owner dismissed the ones below as not snags. Find the general lessons in them: kinds of thing the inspector should stop raising, on any app.
+
+        What the owner already tells the inspector counts as a snag:
+        <taste>
+        \(taste)
+        </taste>
+
+        Dismissed as not snags:
+        <dismissed>
+        \(list)
+        </dismissed>
+
+        Rules for your answer:
+        - At most \(maxRules) rules. Fewer is better, and none is a fine answer.
+        - A rule needs at least two dismissals behind it, unless one dismissal is plainly about a whole kind of thing.
+        - Each rule names the kind of thing to leave alone, as a phrase that finishes the sentence "Leave alone: …". For example: "the layout inside an embedded product screenshot, which shows the product as captured". No "Don't", no "Ignore". General enough to apply to a different app; narrow enough that it can't hide real faults: "spacing" is far too wide.
+        - A dismissal about one particular element on one screen, with no wider lesson, gets no rule.
+        - Don't repeat or contradict anything in the owner's list above. Don't name the apps or sites.
+
+        `rule`: the phrase alone, without "Leave alone:" or a leading dash. `covers`: how many of the dismissals it accounts for.
+        """
+    }
+
+    /// One Claude Code call, words only, no tools.
+    public static func ask(lines: [String], taste: String, model: String? = nil) async throws -> [Proposal] {
+        let data = try await ClaudeCLI.run(prompt: prompt(lines: lines, taste: taste), schema: schema, tools: [],
+                                           workingDirectory: FileManager.default.temporaryDirectory, model: model,
+                                           name: "Snag: summing up dismissals")
+        return tidy(try ClaudeCLI.decode(data, as: Answer.self).rules, taste: taste)
+    }
+
+    /// The model's rules on one line each, without blanks, repeats or ones the taste already has; at most `maxRules`.
+    static func tidy(_ rules: [Proposal], taste: String) -> [Proposal] {
+        var kept: [Proposal] = []
+        for rule in rules {
+            var words = JobSheet.oneLine(rule.rule)
+            while let first = words.first, "-•* ".contains(first) { words.removeFirst() }
+            if words.lowercased().hasPrefix("leave alone:") {
+                words = String(words.dropFirst("leave alone:".count)).trimmingCharacters(in: .whitespaces)
+            }
+            guard !words.isEmpty, !taste.localizedCaseInsensitiveContains(words),
+                  !kept.contains(where: { $0.rule.caseInsensitiveCompare(words) == .orderedSame }) else { continue }
+            kept.append(Proposal(rule: words, covers: max(rule.covers, 0)))
+        }
+        return Array(kept.prefix(maxRules))
+    }
+
+    /// The taste with the approved rules added at the end.
+    public static func adding(_ rules: [String], to taste: String) -> String {
+        let lines = rules.map { JobSheet.oneLine($0) }.filter { !$0.isEmpty }.map { prefix + $0 }
+        guard !lines.isEmpty else { return taste }
+        return taste.trimmingCharacters(in: .whitespacesAndNewlines) + "\n" + lines.joined(separator: "\n")
     }
 }
 

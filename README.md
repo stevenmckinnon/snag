@@ -39,8 +39,13 @@ says what was held back.
 
 1. **Stickers.** Red would hold up a release, amber wouldn't. Click a sticker or a row to see the
    region he means.
-2. **Decide.** "Fixed" ticks it off. "Not a snag" dismisses it and is remembered, so he stops raising
-   that sort of thing (manage the list in Settings).
+2. **Decide.** "Fixed" ticks it off. "Not a snag" dismisses it and is remembered for that job, so he
+   doesn't raise it there again. He is reminded of a job's own dismissals only, the most recent 15.
+   To teach him something for every job, Settings › Not a snag › **Sum these up…** makes one Claude Code
+   call (words only) that looks for general rules in what you've dismissed. You tick the ones you agree
+   with and they join "What's a snag" as "Leave alone: …" lines; nothing is added without you.
+   Dismissals from before they were kept by job sit under "Earlier": he isn't reminded of those, but
+   they are summed up with the rest.
 3. **Hand to your agent** copies a one-line prompt naming the open job. Paste it wherever your agent is
    working; it fetches the snags from Snag itself (see "Agents" below). The copy button beside it puts
    the whole job sheet on your clipboard, for an agent that isn't connected.
@@ -96,7 +101,7 @@ with its own MCP settings. The server is this app run as `Snag --mcp`. Its tools
   open until you press Fixed or he looks again and agrees.
 - `query_snag`: the agent says it doubts a snag is a real fault, and why (the code shows it's deliberate,
   it's test data, the fix would break something). The snag shows "Agent queries this" and stays open. You
-  rule: "Not a snag" agrees and teaches the inspector; "Still a snag" puts it back on the agent's list.
+  rule: "Not a snag" agrees and is remembered for that job; "Still a snag" puts it back on the agent's list.
   An agent can't dismiss a snag or add to the "not a snag" list itself.
 
 The server only reads your jobs. What an agent reports goes in an inbox folder that the app takes in, so it
