@@ -4,6 +4,8 @@ All notable changes to Snag. Versions follow `VERSION`. Release builds use the v
 
 ## Unreleased
 
+## 0.3.0 (2026-12-06)
+
 - New: updates. A released copy checks once a day and offers a newer version (Snag › Check for Updates…; Settings › General turns the daily check off). Updates are signed, and one that isn't is refused. A copy built from source never checks.
 - New: house rules. A job can say what is deliberate on that app, one line each; he is told on every inspection of that job, and a connected agent sees them with the snags. Import from a design document copies what matters in for you to check.
 - New: an agent can have him inspect what a running simulator is showing (`inspect_simulator`) and check a fix on that screen (`look_again` with the screen's id). The agent drives; he only looks.

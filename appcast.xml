@@ -2,5 +2,25 @@
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
     <channel>
         <title>Snag</title>
+        <item>
+            <title>0.3.0</title>
+            <pubDate>Sun, 06 Dec 2026 22:26:11 GMT</pubDate>
+            <link>https://github.com/stevenmckinnon/snag/releases/tag/v0.3.0</link>
+            <sparkle:version>0.3.0</sparkle:version>
+            <sparkle:shortVersionString>0.3.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[The first one out of the yard.
+
+- **I keep myself up to date.** Once a day I look for a newer version and ask before installing it. Settings › General turns that off; Snag › Check for Updates… looks now.
+- **House rules.** I only see the screen, so I can't tell what you meant. Tell me what's deliberate on a job (right-click it › House rules…), one line each, and I stop raising it there. I can copy the lines out of your DESIGN.md for you to check.
+- **Simulators, with your agent driving.** Your coding agent puts a screen up; I look at it, and look again after the fix. I never touch the simulator myself.
+- **"Agree with all"** when your agent has queried a pile of snags and it's right about every one.
+- **I move.** I blink while I wait, write while I inspect, and tick off a clean round. Click me and see. I keep still if Reduce Motion is on.
+- **I stay open.** I used to vanish when the agent that opened me finished. Fixed.
+
+One thing to do after updating from a copy you built yourself: macOS will ask for Screen Recording again, and any site you signed in to needs signing in once more. Your jobs and rulings are as you left them.
+]]></description>
+            <enclosure url="https://github.com/stevenmckinnon/snag/releases/download/v0.3.0/Snag-0.3.0.dmg" length="5574039" type="application/octet-stream" sparkle:edSignature="77agddzMFeXRT7wrlXEKZQ3dpn+ZoRyhBrLNwGQjRT4UEFnYODjkiVr6DXstWCxeKf0HCAT8tTQTfFpDk46CCA=="/>
+        </item>
     </channel>
 </rss>
