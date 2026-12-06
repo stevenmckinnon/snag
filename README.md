@@ -9,8 +9,8 @@ every inspection is a Claude Code call on your own account. [PRIVACY.md](PRIVACY
 
 ## Install
 
-Download the latest image from [thesnag.app](https://thesnag.app) or the
-[releases page](https://github.com/stevenmckinnon/snag/releases/latest) and drag Snag to Applications. Or,
+[Download the latest image](https://github.com/stevenmckinnon/snag/releases/latest/download/Snag.dmg) (also
+on [thesnag.app](https://thesnag.app)) and drag Snag to Applications. Or,
 with [Homebrew](https://brew.sh):
 
 ```sh

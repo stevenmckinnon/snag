@@ -121,13 +121,18 @@ SHA="$(shasum -a 256 "$DMG" | cut -d' ' -f1)"
 sed -i '' -E "s/^  version \"[^\"]*\"/  version \"$VERSION\"/; s/^  sha256 \"[^\"]*\"/  sha256 \"$SHA\"/" "$CASK"
 grep -q "sha256 \"$SHA\"" "$CASK" && grep -q "version \"$VERSION\"" "$CASK" || fail "couldn't update $CASK"
 
+# A copy under a name that doesn't change, so the site's button (…/releases/latest/download/Snag.dmg)
+# always downloads the newest image. The appcast and the cask name the versioned one.
+LATEST="dist/Snag.dmg"
+cp "$DMG" "$LATEST"
+
 cat <<DONE
 
-Made $DMG, and added $VERSION to appcast.xml, CHANGELOG.md and $CASK. Nothing is published.
+Made $DMG (and $LATEST, the same image for the site's download button), and added $VERSION to appcast.xml, CHANGELOG.md and $CASK. Nothing is published.
 To publish, in this order (the appcast goes live with the push to main, so the image must be up first):
   git add VERSION appcast.xml CHANGELOG.md $CASK $NOTES && git commit -m "Release $VERSION"
   git tag -a v$VERSION -m "Snag $VERSION" && git push origin v$VERSION
-  gh release create v$VERSION "$DMG" --repo $REPO --title "Snag $VERSION" --notes-file $NOTES --verify-tag
+  gh release create v$VERSION "$DMG" "$LATEST" --repo $REPO --title "Snag $VERSION" --notes-file $NOTES --verify-tag
   git push origin main
 Then the Homebrew tap ($TAP_REPO), so \`brew upgrade\` offers it: Casks/snag.rb there becomes
 $CASK without its header comment:
