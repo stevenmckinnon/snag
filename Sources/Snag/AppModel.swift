@@ -686,6 +686,10 @@ final class AppModel: ObservableObject {
             return AgentStatus(.failed, "He is inspecting that page already. Use get_snags when he has finished.")
         }
         let open = earlier.reduce(0) { $0 + $1.openSnags.count }
+        let queried = earlier.reduce(0) { $0 + $1.snags.filter(\.isQueried).count }
+        if open > 0, queried == open {
+            return AgentStatus(.failed, "That page has \(open) \(open == 1 ? "snag" : "snags") on \"\(job.displayName)\" that an agent queried, waiting for the owner's ruling, and inspecting it afresh would lose \(open == 1 ? "it" : "them"). Only the owner can rule, and it is one press: ask them to open Snag and choose \"Agree with all\" on that job's snag list (or rule on each). Then call inspect_page again.")
+        }
         guard open == 0 else {
             return AgentStatus(.failed, "That page already has \(open) open \(open == 1 ? "snag" : "snags") on \"\(job.displayName)\" (get_snags lists them). Inspecting it afresh would lose them. Fix them, mark_fixed, and use look_again to have them checked.")
         }
@@ -1010,6 +1014,17 @@ final class AppModel: ObservableObject {
         guard !claimed.isEmpty else { return }
         for (room, snag) in claimed { mark(snag, in: room, as: .fixed) }
         says = SnailLines.accepted(claimed.count)
+    }
+
+    /// Open snags on this job an agent doubts are snags, waiting for the owner's ruling.
+    var queriedCount: Int { round.rooms.reduce(0) { $0 + $1.snags.filter(\.isQueried).count } }
+
+    /// Agree with every query on this job in one go: each is dismissed as not a snag, as if pressed.
+    func agreeWithQueries() {
+        let queried = round.rooms.flatMap { room in room.snags.filter(\.isQueried).map { (room.id, $0.id) } }
+        guard !queried.isEmpty else { return }
+        for (room, snag) in queried { mark(snag, in: room, as: .notASnag) }
+        says = SnailLines.agreed(queried.count)
     }
 
     /// Look again at every screen with a reported fix, one after another: one Claude Code call each.

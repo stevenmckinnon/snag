@@ -103,7 +103,9 @@ with its own MCP settings. The server is this app run as `Snag --mcp`. Its tools
 - `query_snag`: the agent says it doubts a snag is a real fault, and why (the code shows it's deliberate,
   it's test data, the fix would break something). The snag shows "Agent queries this" and stays open. You
   rule: "Not a snag" agrees and is remembered for that job; "Still a snag" puts it back on the agent's list.
-  An agent can't dismiss a snag or add to the "not a snag" list itself.
+  An agent can't dismiss a snag or add to the "not a snag" list itself. When a job has queries waiting,
+  its snag list shows "Agent queries N" with "Agree with all", which rules "Not a snag" on every one in
+  a single press. Queried snags block a fresh inspection of their page until you rule.
 
 For a website, an agent can run a whole round without you carrying anything back and forth:
 

@@ -185,6 +185,23 @@ struct ClipboardView: View {
                 .padding(.vertical, 6)
                 .background(Theme.major.opacity(0.14), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
+            if model.queriedCount > 0 {
+                HStack(spacing: 6) {
+                    Label("Agent queries \(model.queriedCount)", systemImage: "questionmark.bubble")
+                        .font(Theme.body(12, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Button("Agree with all") { model.agreeWithQueries() }
+                        .fixedSize()
+                        .help("Your agent doubts these are snags, each with its reason on the snag. This dismisses them all as not snags, and he won't raise them on this job again. To rule on one alone, use the buttons on that snag.")
+                }
+                .buttonStyle(PaperButtonStyle(prominent: false, small: true))
+                .lineLimit(1)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(Theme.minor.opacity(0.18), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            }
             if model.claimedCount > 0 {
                 let rooms = model.claimedRoomCount
                 HStack(spacing: 6) {
