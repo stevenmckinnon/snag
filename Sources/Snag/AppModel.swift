@@ -53,6 +53,8 @@ final class AppModel: ObservableObject {
         self.notSnags = notSnags
         self.store = store
         self.taste = taste
+        // The inbox sits beside the jobs it is about, so a test launch never reads the owner's.
+        self.inbox = ClaimInbox(folder: store.file.deletingLastPathComponent().appendingPathComponent("inbox", isDirectory: true))
         if restore {
             let saved = store.restore()
             book = saved.book
@@ -68,6 +70,7 @@ final class AppModel: ObservableObject {
         if ClaudeCLI.locate() == nil {
             problem = ClaudeCLI.Failure.notInstalled.localizedDescription
         }
+        if restore { watchInbox() }
         // Closing the window while he's watching leaves him on his perch; otherwise it quits Snag.
         if restore { AppDelegate.isWatching = { [weak self] in self?.watcher.window != nil } }
         checkSignIn()
@@ -516,6 +519,33 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: What an agent says it fixed
+
+    private let inbox: ClaimInbox
+    private var inboxSource: DispatchSourceFileSystemObject?
+
+    /// Take in whatever agents have reported through `Snag --mcp`, now and whenever more arrives.
+    private func watchInbox() {
+        try? FileManager.default.createDirectory(at: inbox.folder, withIntermediateDirectories: true)
+        takeClaims()
+        let descriptor = open(inbox.folder.path, O_EVTONLY)
+        guard descriptor >= 0 else { return }
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: .write, queue: .main)
+        source.setEventHandler { [weak self] in
+            MainActor.assumeIsolated { self?.takeClaims() }
+        }
+        source.setCancelHandler { close(descriptor) }
+        source.resume()
+        inboxSource = source
+    }
+
+    private func takeClaims() {
+        var noted = 0
+        for claim in inbox.drain() { noted += book.take(claim) }
+        guard noted > 0 else { return }
+        says = SnailLines.claimed(noted)
+    }
+
     // MARK: Deciding
 
     func mark(_ snagID: Snag.ID, in roomID: Room.ID, as status: SnagStatus) {
@@ -523,6 +553,8 @@ final class AppModel: ObservableObject {
               let s = round.rooms[r].snags.firstIndex(where: { $0.id == snagID }) else { return }
         notice = nil
         round.rooms[r].snags[s].status = status
+        // Reopened by the owner: whatever an agent said about it no longer stands.
+        if status == .open { round.rooms[r].snags[s].claim = nil }
         if status == .notASnag, SampleScreen.isSample(round.rooms[r]) {
             // Trying it out on his sample: don't teach him anything from it.
             says = SnailLines.sampleNoted
@@ -619,6 +651,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var justCopied = false
     private var copiedReset: Task<Void, Never>?
 
+    /// True for a moment after the hand-over prompt went onto the clipboard.
+    @Published private(set) var justHanded = false
+    private var handedReset: Task<Void, Never>?
+
     /// True when the job sheet went onto the clipboard.
     @discardableResult
     func copyJobSheet() -> Bool {
@@ -640,11 +676,28 @@ final class AppModel: ObservableObject {
         return true
     }
 
-    /// Open Claude Code in the project these screens belong to, with the open snags as its first message.
+    /// Hand the open job's snags to whoever fixes them. By default that is a prompt on the clipboard for
+    /// an agent that reaches Snag through its MCP server; in Settings it can be Claude Code in Terminal.
     func handToClaude() {
         clearMessages()
         guard ownRound.openCount > 0 else {
-            notice = isShowingSample ? "Those are on his sample screen. Show him your app and he'll hand its snags to Claude Code." : "Nothing open to hand over."
+            notice = isShowingSample ? "Those are on his sample screen. Show him your app and he'll hand its snags over." : "Nothing open to hand over."
+            return
+        }
+        guard Preferences.handOverInTerminal else {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(AgentServer.prompt(job: job.displayName), forType: .string)
+            says = SnailLines.promptCopied
+            if !Preferences.agentSetUp {
+                notice = "Prompt copied. Your agent has to be connected to Snag first: Settings › Agents has the one line to add."
+            }
+            handedReset?.cancel()
+            justHanded = true
+            handedReset = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1.8))
+                guard !Task.isCancelled else { return }
+                self?.justHanded = false
+            }
             return
         }
         var folder = job.projectFolder
@@ -816,6 +869,18 @@ enum Preferences {
             return value > 0 ? min(max(value, screenLimitRange.lowerBound), screenLimitRange.upperBound) : 40
         }
         set { defaults.set(newValue, forKey: "screenLimit") }
+    }
+
+    /// Hand over by opening Claude Code in Terminal, not by copying a prompt for an agent.
+    static var handOverInTerminal: Bool {
+        get { defaults.bool(forKey: "handOverInTerminal") }
+        set { defaults.set(newValue, forKey: "handOverInTerminal") }
+    }
+
+    /// The owner has copied the line that connects an agent to Snag, so stop reminding them.
+    static var agentSetUp: Bool {
+        get { defaults.bool(forKey: "agentSetUp") }
+        set { defaults.set(newValue, forKey: "agentSetUp") }
     }
 
     static var projectFolder: String? {

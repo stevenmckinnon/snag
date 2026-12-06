@@ -5,6 +5,8 @@ import SnagCore
 @main
 enum Launcher {
     static func main() {
+        // `Snag --mcp` is Snag as an MCP server for a coding agent: no window, JSON-RPC on stdin and stdout.
+        if AgentStdio.runIfAsked(CommandLine.arguments) { return }
         // `Snag --render out.png [screenshot…]` draws the window to a PNG without opening it.
         if DevRender.runIfAsked(CommandLine.arguments) { return }
         // `Snag --icon-render out.png` draws the app icon.
@@ -177,6 +179,20 @@ enum DevRecheck {
             done.signal()
         }
         done.wait()
+        return true
+    }
+}
+
+/// `Snag --mcp`: answers an agent until it closes stdin.
+enum AgentStdio {
+    static func runIfAsked(_ arguments: [String]) -> Bool {
+        guard arguments.contains("--mcp") else { return false }
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        let server = AgentServer(version: version)
+        while let line = readLine(strippingNewline: true) {
+            guard !line.trimmingCharacters(in: .whitespaces).isEmpty, let reply = server.handle(line: line) else { continue }
+            FileHandle.standardOutput.write(Data((reply + "\n").utf8))
+        }
         return true
     }
 }

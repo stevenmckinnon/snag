@@ -109,5 +109,11 @@ enum SnailLines {
         "Opened Claude Code in \(project) with the job sheet."
     }
     static let noted = "Noted. Won't mention that sort of thing again."
+    static let promptCopied = "Prompt's on your clipboard. Paste it where your agent is."
+
+    static func claimed(_ count: Int) -> String {
+        "Your agent says \(count == 1 ? "1 is" : "\(count) are") fixed. I'll believe it when I've looked again."
+    }
+
     static let copied = "Job sheet's on your clipboard. Hand it to whoever's fixing."
 }

@@ -41,8 +41,9 @@ says what was held back.
    region he means.
 2. **Decide.** "Fixed" ticks it off. "Not a snag" dismisses it and is remembered, so he stops raising
    that sort of thing (manage the list in Settings).
-3. **Hand to Claude Code** opens Claude Code in the open job's project, in Terminal, with that job's
-   open snags as its first message. The copy button puts the same job sheet on your clipboard.
+3. **Hand to your agent** copies a one-line prompt naming the open job. Paste it wherever your agent is
+   working; it fetches the snags from Snag itself (see "Agents" below). The copy button beside it puts
+   the whole job sheet on your clipboard, for an agent that isn't connected.
 4. **Look again** after a fix: he looks at the screen once more and ticks off what's gone. If it's the
    screen on the watched window, he takes a new capture of it first.
 5. **Sign off** once every screen is inspected and nothing is open.
@@ -58,8 +59,25 @@ that's open.
 Jobs are listed down the left, with the open job's screens under its name. Web captures at more than
 one size are grouped as Phone, Tablet and Desktop, and each group folds away. Click a job to switch to
 it, the plus to start a new one, and the dots on a job (or a right-click) to rename it, choose its
-project folder or delete it. The line under the snag list's buttons says where a hand-over will go. He asks
-for the project folder the first time a job is handed over.
+project folder or delete it. A job's project folder is told to
+your agent, and is where Terminal opens if you hand over that way.
+
+## Agents
+
+Snag is also an MCP server, so a coding agent can work from it wherever you use one. Connect it once from
+Settings › Agents: one command for Claude Code (every project on this Mac), or a config block for an app
+with its own MCP settings. The server is this app run as `Snag --mcp`. Its tools:
+
+- `list_jobs`: every job, its open snags and its project folder.
+- `get_snags`: one job's open snags, screen by screen, each with an id.
+- `get_screenshot`: a screen as an image, so the agent sees the fault before changing anything.
+- `mark_fixed`: the agent reports what it fixed, with a note. The snag shows "Agent says fixed" and stays
+  open until you press Fixed or he looks again and agrees.
+
+The server only reads your jobs. What an agent reports goes in an inbox folder that the app takes in, so it
+works whether or not Snag is open. Snag still never edits code.
+
+Prefer the old way? Settings › Agents › Hand over by › Opening Claude Code in Terminal.
 
 Jobs are kept between launches (`jobs.json` in Snag's Application Support folder). A walk-round from
 before jobs existed is sorted into jobs by app the first time, and its file kept beside as

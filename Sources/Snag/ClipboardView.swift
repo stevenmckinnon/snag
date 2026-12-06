@@ -5,6 +5,7 @@ import SnagCore
 struct ClipboardView: View {
     @ObservedObject var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("handOverInTerminal") private var handOverInTerminal = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -174,7 +175,8 @@ struct ClipboardView: View {
                 .help("Copy every open snag as Markdown")
                 .accessibilityLabel(model.justCopied ? "Job sheet copied" : "Copy job sheet")
 
-                Button("Hand to Claude Code") { model.handToClaude() }
+                Button(handOverTitle) { model.handToClaude() }
+                    .foregroundStyle(model.justHanded ? Theme.fixed : Theme.ink)
                     .buttonStyle(PaperButtonStyle(prominent: false))
                     .lineLimit(1)
                     .fixedSize()
@@ -202,8 +204,14 @@ struct ClipboardView: View {
         .padding(12)
     }
 
+    private var handOverTitle: String {
+        if handOverInTerminal { return "Hand to Claude Code" }
+        return model.justHanded ? "Prompt copied" : "Hand to your agent"
+    }
+
     private var destination: String {
         let job = model.job.displayName.uppercased()
+        guard handOverInTerminal else { return "\(job)  →  ANY AGENT CONNECTED TO SNAG" }
         guard let folder = model.job.projectFolder else { return "\(job)  →  PROJECT FOLDER NOT CHOSEN YET" }
         let name = URL(fileURLWithPath: folder).lastPathComponent
         return Handoff.isFolder(folder) ? "\(job)  →  \(name)" : "\(job)  →  \(name) (NOT THERE ANY MORE)"
@@ -215,6 +223,9 @@ struct ClipboardView: View {
     }
 
     private var handOverHelp: String {
+        guard handOverInTerminal else {
+            return "Copies a prompt for this job. Paste it where your agent is working; it fetches the snags from Snag. Connect an agent, or switch to Terminal, in Settings › Agents."
+        }
         if let folder = model.job.projectFolder {
             let name = URL(fileURLWithPath: folder).lastPathComponent
             guard Handoff.isFolder(folder) else {
@@ -247,6 +258,16 @@ struct SnagRow: View {
                     .font(Theme.body(12))
                     .foregroundStyle(Theme.inkDim)
                     .fixedSize(horizontal: false, vertical: true)
+                if snag.isClaimed {
+                    Label(snag.claim?.isEmpty == false ? "Agent says fixed: \(snag.claim!)" : "Agent says fixed", systemImage: "wrench.and.screwdriver")
+                        .font(Theme.body(11, weight: .medium))
+                        .foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
+                        .background(Theme.fixed.opacity(0.18), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .help("Reported through Snag's MCP server. Look again to check it.")
+                }
                 HStack(spacing: 6) {
                     if snag.status == .fixed {
                         Button("Reopen") { mark(.open) }

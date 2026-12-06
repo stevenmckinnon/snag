@@ -1,16 +1,15 @@
 import AppKit
 import SwiftUI
 
-/// The app icon: the snail on a blueprint tile, a red sticker in the corner. Drawn in code so it can
+/// The app icon: the snail on a blueprint tile, and nothing else. The red mark on his clipboard is the
+/// snag; a round red sticker in the corner read as an unread-count badge. Drawn in code so it can
 /// be rebuilt at any size; `Snag --icon-render out.png` writes the 1024-point master.
 struct AppIconView: View {
     var body: some View {
         ZStack {
             BlueprintBackground()
-            SnailView(pixel: 28)
-                .offset(x: 6, y: 34)
-            Sticker(number: 1, colour: Theme.major, size: 190)
-                .offset(x: 236, y: -236)
+            SnailView(pixel: 32)
+                .offset(x: -8, y: 22)
         }
         .frame(width: 824, height: 824)
         .clipShape(RoundedRectangle(cornerRadius: 185, style: .continuous))

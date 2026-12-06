@@ -7,6 +7,9 @@ struct SettingsView: View {
     @AppStorage("model") private var modelAlias = ""
     @AppStorage("screenLimit") private var screenLimit = 40
     @AppStorage("watchAutomatically") private var watchAutomatically = false
+    @AppStorage("handOverInTerminal") private var handOverInTerminal = false
+    @AppStorage("agentSetUp") private var agentSetUp = false
+    @State private var copiedSetup: String?
     @State private var taste = ""
     @State private var savedTaste = ""
     @State private var tasteProblem: String?
@@ -15,6 +18,7 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             general.tabItem { Label("General", systemImage: "gearshape") }
+            agents.tabItem { Label("Agents", systemImage: "wrench.and.screwdriver") }
             tasteTab.tabItem { Label("What's a snag", systemImage: "list.bullet.clipboard") }
             notSnagsTab.tabItem { Label("Not a snag", systemImage: "hand.thumbsdown") }
         }
@@ -50,10 +54,58 @@ struct SettingsView: View {
                     Button("Choose…") { model.chooseProject() }
                 }
             }
-            Text("\"Hand to Claude Code\" opens Claude Code in this folder for the job that's open. Every job has its own.")
+            Text("Agents are told this is where the job's code is, and \"Hand to Claude Code\" opens Terminal here. Every job has its own.")
                 .font(.callout).foregroundStyle(.secondary)
         }
         .formStyle(.grouped)
+    }
+
+    /// Snag run as an MCP server is this same app, started with `--mcp`.
+    private var executable: String { Bundle.main.executablePath ?? "/Applications/Snag.app/Contents/MacOS/Snag" }
+
+    private var agents: some View {
+        Form {
+            Section("Connect an agent") {
+                Text("Add Snag once to wherever you work with an agent. It can then fetch a job's snags, look at the screenshots and tell you what it fixed. Snag never edits code itself.")
+                    .font(.callout).foregroundStyle(.secondary)
+                LabeledContent("Claude Code") {
+                    Button(copiedSetup == "command" ? "Copied" : "Copy command") {
+                        copySetup(AgentServer.claudeCodeCommand(executable: executable), as: "command")
+                    }
+                }
+                Text("Run it once in any terminal. It adds Snag for Claude Code in every project on this Mac.")
+                    .font(.callout).foregroundStyle(.secondary)
+                LabeledContent("Other apps") {
+                    Button(copiedSetup == "config" ? "Copied" : "Copy config") {
+                        copySetup(AgentServer.config(executable: executable), as: "config")
+                    }
+                }
+                Text("For an app with its own MCP settings: paste this where it lists its servers.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Section("Handing over") {
+                Picker("Hand over by", selection: $handOverInTerminal) {
+                    Text("Copying a prompt for your agent").tag(false)
+                    Text("Opening Claude Code in Terminal").tag(true)
+                }
+                Text(handOverInTerminal
+                     ? "Opens Terminal in the job's project folder with the open snags as Claude Code's first message."
+                     : "Copies one line naming the job. Paste it where your agent is working and it fetches the snags from Snag.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func copySetup(_ text: String, as kind: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        agentSetUp = true
+        copiedSetup = kind
+        Task {
+            try? await Task.sleep(for: .seconds(1.8))
+            if copiedSetup == kind { copiedSetup = nil }
+        }
     }
 
     private var tasteTab: some View {

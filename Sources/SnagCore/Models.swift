@@ -43,13 +43,19 @@ public struct Snag: Codable, Identifiable, Equatable, Sendable {
     public var severity: Severity
     public var box: Box
     public var status: SnagStatus
+    /// Set when a coding agent has said it fixed this, with what it says it changed (which may be
+    /// nothing). The snag stays open until the owner, or a look again, agrees.
+    public var claim: String?
 
-    public init(id: UUID = UUID(), title: String, detail: String, severity: Severity, box: Box, status: SnagStatus = .open) {
+    public init(id: UUID = UUID(), title: String, detail: String, severity: Severity, box: Box, status: SnagStatus = .open, claim: String? = nil) {
         self.id = id; self.title = title; self.detail = detail
-        self.severity = severity; self.box = box; self.status = status
+        self.severity = severity; self.box = box; self.status = status; self.claim = claim
     }
 
-    enum CodingKeys: String, CodingKey { case id, title, detail, severity, box, status }
+    enum CodingKeys: String, CodingKey { case id, title, detail, severity, box, status, claim }
+
+    /// Open, and an agent says it has fixed it.
+    public var isClaimed: Bool { status == .open && claim != nil }
 
     /// Forgiving, so a walk-round saved by an older or newer Snag still opens. An unknown severity reads
     /// as minor and an unknown status as open, rather than losing the snag.
@@ -61,6 +67,7 @@ public struct Snag: Codable, Identifiable, Equatable, Sendable {
         detail = (try? c.decode(String.self, forKey: .detail)) ?? ""
         severity = (try? c.decode(Severity.self, forKey: .severity)) ?? .minor
         status = (try? c.decode(SnagStatus.self, forKey: .status)) ?? .open
+        claim = (try? c.decodeIfPresent(String.self, forKey: .claim)) ?? nil
     }
 }
 

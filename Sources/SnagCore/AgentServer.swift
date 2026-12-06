@@ -1,0 +1,380 @@
+import Foundation
+import ImageIO
+
+// Snag as an MCP server: a coding agent, wherever the owner works, asks for a job's snags, looks at
+// the screenshots and says what it fixed. Run as `Snag --mcp`, speaking JSON-RPC over stdin and stdout.
+// It reads the saved jobs and never changes them: what the agent says goes in an inbox the app takes in.
+
+/// "This agent says it fixed these", waiting for the app to take it in.
+public struct Claim: Codable, Equatable, Sendable {
+    public var snags: [UUID]
+    public var note: String
+    public var at: Date
+
+    public init(snags: [UUID], note: String, at: Date = Date()) {
+        self.snags = snags; self.note = note; self.at = at
+    }
+}
+
+/// A folder of claims. The server writes one file each; the app reads them in and deletes them.
+public struct ClaimInbox: Sendable {
+    public let folder: URL
+
+    public init(folder: URL = AppFolders.support.appendingPathComponent("inbox", isDirectory: true)) {
+        self.folder = folder
+    }
+
+    public func add(_ claim: Claim) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let data = try JSONEncoder().encode(claim)
+        try data.write(to: folder.appendingPathComponent("\(UUID().uuidString).json"), options: .atomic)
+    }
+
+    /// Every claim waiting, oldest first, with the file it is in. A file that can't be read is left out.
+    public func pending() -> [(file: URL, claim: Claim)] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.pathExtension == "json" }
+            .compactMap { file in
+                guard let data = try? Data(contentsOf: file), let claim = try? JSONDecoder().decode(Claim.self, from: data) else { return nil }
+                return (file, claim)
+            }
+            .sorted { $0.claim.at < $1.claim.at }
+    }
+
+    /// Take every waiting claim out of the inbox and hand it back.
+    public func drain() -> [Claim] {
+        let waiting = pending()
+        for item in waiting { try? FileManager.default.removeItem(at: item.file) }
+        return waiting.map(\.claim)
+    }
+}
+
+public extension JobBook {
+    /// Note on each of these open snags that an agent says it is fixed. Returns how many were noted.
+    @discardableResult
+    mutating func take(_ claim: Claim) -> Int {
+        let ids = Set(claim.snags)
+        var noted = 0
+        for room in jobs.flatMap(\.round.rooms) where room.snags.contains(where: { ids.contains($0.id) }) {
+            updateRoom(room.id) { room in
+                for s in room.snags.indices where ids.contains(room.snags[s].id) && room.snags[s].status == .open {
+                    room.snags[s].claim = claim.note
+                    noted += 1
+                }
+            }
+        }
+        return noted
+    }
+}
+
+public struct AgentServer {
+    public static let protocolVersions = ["2025-06-18", "2025-03-26", "2024-11-05"]
+    /// The longest edge of a screenshot sent to an agent, in pixels.
+    public static let screenshotEdge = 1568
+
+    public var version: String
+    /// The jobs as they are now, read afresh for every call.
+    public var book: () -> JobBook
+    public var inbox: ClaimInbox
+    /// A screenshot made small enough to send: JPEG data, or nil if the file can't be read.
+    public var screenshot: (String) -> Data?
+
+    public init(version: String, store: JobStore = JobStore(), inbox: ClaimInbox = ClaimInbox()) {
+        self.version = version
+        self.inbox = inbox
+        self.book = { AgentServer.read(store) }
+        self.screenshot = { AgentServer.jpeg(of: $0) }
+    }
+
+    public init(version: String, inbox: ClaimInbox, book: @escaping () -> JobBook, screenshot: @escaping (String) -> Data?) {
+        self.version = version; self.inbox = inbox; self.book = book; self.screenshot = screenshot
+    }
+
+    /// The saved jobs, read without touching the file. Empty if there is none yet or it can't be read.
+    static func read(_ store: JobStore) -> JobBook {
+        guard let data = try? Data(contentsOf: store.file), let book = try? JSONDecoder().decode(JobBook.self, from: data) else { return JobBook() }
+        return book
+    }
+
+    static func jpeg(of path: String) -> Data? {
+        guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: screenshotEdge,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.82] as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return data as Data
+    }
+
+    static let instructions = """
+    Snag is a Mac app that inspects an app's or site's screens and lists the visual faults it finds ("snags"). \
+    Each app or site is a job. Use list_jobs to see them, get_snags for one job's open snags, and get_screenshot \
+    to see a screen before changing anything. Fix the code, then call mark_fixed with the ids of the snags you \
+    changed code for and a short note of what you changed. Only mark what you fixed. The owner checks each fix \
+    in Snag; a snag stays open there until they agree.
+    """
+
+    // MARK: JSON-RPC
+
+    /// One line in, one line out. Nil when the line was a notification, which gets no answer.
+    public func handle(line: String) -> String? {
+        guard let data = line.data(using: .utf8), let message = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return Self.encode(["jsonrpc": "2.0", "id": NSNull(), "error": ["code": -32700, "message": "Parse error"]])
+        }
+        guard let id = message["id"], !(id is NSNull) else { return nil }
+        guard let method = message["method"] as? String else {
+            return Self.encode(["jsonrpc": "2.0", "id": id, "error": ["code": -32600, "message": "Invalid request"]])
+        }
+        let params = message["params"] as? [String: Any] ?? [:]
+        switch method {
+        case "initialize":
+            let asked = params["protocolVersion"] as? String
+            let agreed = asked.flatMap { Self.protocolVersions.contains($0) ? $0 : nil } ?? Self.protocolVersions[0]
+            return Self.result(id, [
+                "protocolVersion": agreed,
+                "capabilities": ["tools": [String: Any]()],
+                "serverInfo": ["name": "snag", "title": "Snag", "version": version],
+                "instructions": Self.instructions,
+            ])
+        case "ping":
+            return Self.result(id, [String: Any]())
+        case "tools/list":
+            return Self.result(id, ["tools": Self.tools])
+        case "tools/call":
+            guard let name = params["name"] as? String else {
+                return Self.encode(["jsonrpc": "2.0", "id": id, "error": ["code": -32602, "message": "Missing tool name"]])
+            }
+            let arguments = params["arguments"] as? [String: Any] ?? [:]
+            guard let reply = call(name, arguments) else {
+                return Self.encode(["jsonrpc": "2.0", "id": id, "error": ["code": -32602, "message": "Unknown tool: \(name)"]])
+            }
+            return Self.result(id, reply.json)
+        default:
+            return Self.encode(["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "Method not found: \(method)"]])
+        }
+    }
+
+    static func result(_ id: Any, _ result: [String: Any]) -> String {
+        encode(["jsonrpc": "2.0", "id": id, "result": result])
+    }
+
+    static func encode(_ object: [String: Any]) -> String {
+        let data = (try? JSONSerialization.data(withJSONObject: object, options: [.withoutEscapingSlashes])) ?? Data("{}".utf8)
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    // MARK: Tools
+
+    struct Reply: Error {
+        var text: String
+        var image: Data?
+        var isError = false
+
+        var json: [String: Any] {
+            var content: [[String: Any]] = [["type": "text", "text": text]]
+            if let image { content.append(["type": "image", "data": image.base64EncodedString(), "mimeType": "image/jpeg"]) }
+            return ["content": content, "isError": isError]
+        }
+
+        static func problem(_ text: String) -> Reply { Reply(text: text, isError: true) }
+    }
+
+    static let tools: [[String: Any]] = [
+        [
+            "name": "list_jobs",
+            "title": "List Snag jobs",
+            "description": "Every job in Snag (one per app or site): its name, how many snags are open, and the project folder its code is in if the owner has chosen one. Start here to find the job that matches the project you are working in.",
+            "inputSchema": ["type": "object", "properties": [String: Any]()],
+            "annotations": ["readOnlyHint": true],
+        ],
+        [
+            "name": "get_snags",
+            "title": "Get a job's open snags",
+            "description": "The open snags on one job, screen by screen: what is wrong, how bad, where on the screenshot, and each snag's id. Snags you have already reported fixed are listed apart. Look at a screen with get_screenshot before changing code for it.",
+            "inputSchema": [
+                "type": "object",
+                "properties": ["job": ["type": "string", "description": "The job's name, as list_jobs gives it. May be left out when only one job has open snags."]],
+            ],
+            "annotations": ["readOnlyHint": true],
+        ],
+        [
+            "name": "get_screenshot",
+            "title": "See a screen",
+            "description": "The screenshot of one screen, as an image, so you can see the faults for yourself. Regions in get_snags are percentages of this image from its top-left.",
+            "inputSchema": [
+                "type": "object",
+                "properties": ["screen": ["type": "string", "description": "The screen's id, from get_snags."]],
+                "required": ["screen"],
+            ],
+            "annotations": ["readOnlyHint": true],
+        ],
+        [
+            "name": "mark_fixed",
+            "title": "Report snags fixed",
+            "description": "Tell the owner which snags you have changed code to fix. Snag shows them as reported fixed; they stay open until the owner checks. Only report snags you actually fixed.",
+            "inputSchema": [
+                "type": "object",
+                "properties": [
+                    "snags": ["type": "array", "items": ["type": "string"], "description": "Snag ids, from get_snags."],
+                    "note": ["type": "string", "description": "One or two sentences on what you changed, for the owner."],
+                ],
+                "required": ["snags"],
+            ],
+        ],
+    ]
+
+    /// The jobs with claims still in the inbox already noted, so an agent sees what it has reported
+    /// even when Snag isn't open to take it in.
+    func current() -> JobBook {
+        var now = book()
+        for item in inbox.pending() { now.take(item.claim) }
+        return now
+    }
+
+    func call(_ name: String, _ arguments: [String: Any]) -> Reply? {
+        switch name {
+        case "list_jobs": return listJobs()
+        case "get_snags": return getSnags(job: arguments["job"] as? String)
+        case "get_screenshot": return getScreenshot(arguments["screen"] as? String)
+        case "mark_fixed":
+            let ids = (arguments["snags"] as? [Any] ?? []).compactMap { $0 as? String }
+            return markFixed(ids, note: arguments["note"] as? String)
+        default: return nil
+        }
+    }
+
+    /// The first eight characters of an id: short enough to read and repeat, long enough to be one screen or snag.
+    public static func short(_ id: UUID) -> String { String(id.uuidString.prefix(8)).lowercased() }
+
+    static func counts(_ job: Job) -> (open: Int, claimed: Int, screens: Int) {
+        let snags = job.round.rooms.flatMap(\.openSnags)
+        let claimed = snags.filter(\.isClaimed).count
+        return (snags.count - claimed, claimed, job.round.rooms.count)
+    }
+
+    func listJobs() -> Reply {
+        let jobs = current().jobs.filter { !$0.isBlank }
+        guard !jobs.isEmpty else { return Reply(text: "Snag has no jobs yet. The owner adds screens in the Snag app first.") }
+        var lines = ["Jobs in Snag:"]
+        for job in jobs {
+            let count = Self.counts(job)
+            var line = "- \(JobSheet.oneLine(job.displayName)): \(count.open) open \(count.open == 1 ? "snag" : "snags") on \(count.screens) \(count.screens == 1 ? "screen" : "screens")"
+            if count.claimed > 0 { line += ", \(count.claimed) reported fixed and waiting for the owner" }
+            line += ". Project folder: \(job.projectFolder ?? "not chosen")."
+            lines.append(line)
+        }
+        return Reply(text: lines.joined(separator: "\n"))
+    }
+
+    func find(_ name: String?, in book: JobBook) -> Result<Job, Reply> {
+        let jobs = book.jobs.filter { !$0.isBlank }
+        let names = jobs.map { JobSheet.oneLine($0.displayName) }.joined(separator: ", ")
+        guard let name = name?.trimmingCharacters(in: .whitespaces), !name.isEmpty else {
+            let withOpen = jobs.filter { Self.counts($0).open > 0 }
+            if withOpen.count == 1 { return .success(withOpen[0]) }
+            if jobs.isEmpty { return .failure(.problem("Snag has no jobs yet.")) }
+            return .failure(.problem(withOpen.isEmpty ? "No job has open snags. Jobs: \(names)." : "Say which job. Jobs: \(names)."))
+        }
+        let wanted = name.lowercased()
+        if let exact = jobs.first(where: { $0.displayName.lowercased() == wanted }) { return .success(exact) }
+        let close = jobs.filter { $0.displayName.lowercased().contains(wanted) || wanted.contains($0.displayName.lowercased()) }
+        if close.count == 1 { return .success(close[0]) }
+        return .failure(.problem("No job called \"\(name)\". Jobs: \(names)."))
+    }
+
+    func getSnags(job name: String?) -> Reply {
+        let job: Job
+        switch find(name, in: current()) {
+        case .success(let found): job = found
+        case .failure(let reply): return reply
+        }
+        let rooms = job.round.rooms.filter { !$0.openSnags.isEmpty }
+        var lines = ["# Snag list: \(JobSheet.oneLine(job.displayName))", ""]
+        lines.append("Project folder: \(job.projectFolder ?? "not chosen in Snag").")
+        guard rooms.contains(where: { $0.openSnags.contains { !$0.isClaimed } }) else {
+            let claimed = Self.counts(job).claimed
+            lines.append(claimed == 0 ? "No open snags." : "Nothing left to fix: \(claimed) reported fixed, waiting for the owner to check in Snag.")
+            return Reply(text: lines.joined(separator: "\n"))
+        }
+        lines.append("Visual faults found on these screens. Regions are percentages of the screenshot, from its top-left.")
+        var waiting: [String] = []
+        for room in rooms {
+            let todo = room.openSnags.filter { !$0.isClaimed }
+            for snag in room.openSnags where snag.isClaimed {
+                waiting.append("- [\(Self.short(snag.id))] \(JobSheet.oneLine(snag.title))")
+            }
+            guard !todo.isEmpty else { continue }
+            lines += ["", "## \(JobSheet.oneLine(room.screen ?? room.label))", "",
+                      "Screen id: \(Self.short(room.id)). Screenshot file: \(room.imagePath)", ""]
+            for snag in todo {
+                let box = snag.box
+                let region = "x \(JobSheet.percent(box.x)), y \(JobSheet.percent(box.y)), \(JobSheet.percent(box.w)) wide, \(JobSheet.percent(box.h)) tall"
+                lines.append("- [\(Self.short(snag.id))] **\(JobSheet.oneLine(snag.title))** (\(snag.severity.rawValue)). \(JobSheet.oneLine(snag.detail)) Region: \(region).")
+            }
+        }
+        if !waiting.isEmpty {
+            lines += ["", "## Already reported fixed", "", "Waiting for the owner to check. Leave these alone unless asked."] + waiting
+        }
+        return Reply(text: lines.joined(separator: "\n"))
+    }
+
+    func getScreenshot(_ screen: String?) -> Reply {
+        guard let wanted = screen?.trimmingCharacters(in: .whitespaces).lowercased(), !wanted.isEmpty else {
+            return .problem("Give the screen's id, from get_snags.")
+        }
+        let rooms = current().jobs.flatMap(\.round.rooms).filter { $0.id.uuidString.lowercased().hasPrefix(wanted) }
+        guard let room = rooms.first, rooms.count == 1 else {
+            return .problem(rooms.isEmpty ? "No screen with the id \(wanted). Ids come from get_snags." : "More than one screen starts with \(wanted). Use the whole id.")
+        }
+        guard let image = screenshot(room.imagePath) else {
+            return .problem("The screenshot can't be read any more: \(room.imagePath)")
+        }
+        return Reply(text: "\(JobSheet.oneLine(room.screen ?? room.label)). The full-size file is at \(room.imagePath)", image: image)
+    }
+
+    func markFixed(_ ids: [String], note: String?) -> Reply {
+        let wanted = ids.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " []")).lowercased() }.filter { !$0.isEmpty }
+        guard !wanted.isEmpty else { return .problem("Give the ids of the snags you fixed, from get_snags.") }
+        let open = current().jobs.flatMap(\.round.rooms).flatMap(\.openSnags)
+        var found: [Snag] = []
+        var unknown: [String] = []
+        for id in wanted {
+            let matches = open.filter { $0.id.uuidString.lowercased().hasPrefix(id) }
+            if matches.count == 1 { found.append(matches[0]) } else { unknown.append(id) }
+        }
+        guard !found.isEmpty else {
+            return .problem("None of those ids is an open snag: \(unknown.joined(separator: ", ")). Ids come from get_snags.")
+        }
+        let words = JobSheet.oneLine(note ?? "")
+        do {
+            try inbox.add(Claim(snags: found.map(\.id), note: String(words.prefix(400))))
+        } catch {
+            return .problem("Couldn't tell Snag: \(error.localizedDescription)")
+        }
+        var text = "Reported \(found.count) fixed: \(found.map { JobSheet.oneLine($0.title) }.joined(separator: "; ")). They stay open in Snag until the owner checks them there with Look again."
+        if !unknown.isEmpty { text += " Not found, so not reported: \(unknown.joined(separator: ", "))." }
+        return Reply(text: text)
+    }
+
+    /// The prompt the owner pastes where their agent is.
+    public static func prompt(job: String) -> String {
+        "Fix the open snags on the \"\(JobSheet.oneLine(job))\" job in Snag. Use the snag MCP server: get_snags for the list, get_screenshot to look at each screen before changing anything, then mark_fixed with the ids of the ones you fixed and a note of what you changed."
+    }
+
+    /// What to run so Claude Code, in every project on this Mac, can reach Snag.
+    public static func claudeCodeCommand(executable: String) -> String {
+        "claude mcp add --scope user snag -- \"\(executable)\" --mcp"
+    }
+
+    /// The same, as the block other apps ask for in their MCP settings.
+    public static func config(executable: String) -> String {
+        let object: [String: Any] = ["mcpServers": ["snag": ["command": executable, "args": ["--mcp"]]]]
+        let data = (try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .withoutEscapingSlashes, .sortedKeys])) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+}

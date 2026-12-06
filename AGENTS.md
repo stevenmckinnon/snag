@@ -24,8 +24,10 @@ Native macOS app, SwiftUI, SwiftPM, macOS 14+. No third-party dependencies.
 ## Rules
 
 - Claude only ever reads the screenshot. Don't widen `ClaudeCLI.arguments` (tools, settings, MCP) without
-  the owner saying so; the tests guard it. Snag never edits the owner's code: "Hand to Claude Code"
-  opens an ordinary Claude Code session in Terminal that the owner supervises.
+  the owner saying so; the tests guard it. Snag never edits the owner's code. The hand-over is
+  a prompt for the owner's own agent, which reaches Snag through its MCP server (`Snag --mcp`,
+  `AgentServer.swift`): the server only reads `jobs.json`, and what an agent reports goes through the
+  inbox folder for the app to take in. Don't give the server a tool that writes anywhere else.
 - The owner's screenshots, scorecard cases and jobs (`jobs.json`) live in `~/Library/Application Support/Snag`,
   never in the repository.
 - Nothing is committed, pushed or released without the owner's yes.
