@@ -76,22 +76,30 @@ public struct WalkRoundStore: Sendable {
     public func restore(fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> Restored {
         guard let data = try? Data(contentsOf: file) else { return Restored() }
         guard let decoded = try? JSONDecoder().decode(WalkRound.self, from: data), !decoded.rooms.isEmpty else {
-            return Restored(keptAside: moveAside())
+            return Restored(keptAside: Self.moveAside(file))
         }
-        var round = decoded
+        let tidied = Self.tidy(decoded, fileExists: fileExists)
+        return Restored(round: tidied.round.rooms.isEmpty ? nil : tidied.round, missing: tidied.missing)
+    }
+
+    /// A saved walk-round made fit to show: screens whose screenshots have gone are left out, and ones
+    /// that were mid-inspection come back as not inspected.
+    public static func tidy(_ saved: WalkRound, fileExists: (String) -> Bool) -> (round: WalkRound, missing: [String]) {
+        var round = saved
         let missing = round.rooms.filter { !fileExists($0.imagePath) }.map(\.imagePath)
         round.rooms.removeAll { !fileExists($0.imagePath) }
         for index in round.rooms.indices where round.rooms[index].state == .waiting || round.rooms[index].state == .inspecting {
             round.rooms[index].state = .failed(WalkRoundStore.interrupted)
         }
-        return Restored(round: round.rooms.isEmpty ? nil : round, missing: missing)
+        return (round, missing)
     }
 
     public func load(fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> WalkRound? {
         restore(fileExists: fileExists).round
     }
 
-    private func moveAside() -> URL? {
+    /// Move a file that can't be read out of the way, under a name that says so.
+    static func moveAside(_ file: URL) -> URL? {
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
         let aside = file.deletingLastPathComponent()
             .appendingPathComponent("\(file.deletingPathExtension().lastPathComponent) unreadable \(stamp).json")
@@ -135,7 +143,7 @@ public enum Handoff {
             lines.append("path+=(\(quoted(URL(fileURLWithPath: claude).deletingLastPathComponent().path)))")
         }
         lines += [
-            "[[ -d \(quoted(projectFolder)) ]] || " + stop("Snag: the project folder isn't there any more: \(projectFolder). Choose it again in Snag's Settings, then hand over again."),
+            "[[ -d \(quoted(projectFolder)) ]] || " + stop("Snag: the project folder isn't there any more: \(projectFolder). Press Hand to Claude Code in Snag again and choose it."),
             "cd \(quoted(projectFolder)) || exit 1",
             "[[ -r \(quoted(sheetFile)) ]] || " + stop("Snag: the job sheet has gone. Press Hand to Claude Code in Snag again."),
             "whence -p claude >/dev/null || " + stop("Snag: Claude Code isn't installed, or Terminal can't find it. Install it, run claude once to sign in, then press Hand to Claude Code again."),
@@ -145,8 +153,8 @@ public enum Handoff {
         return lines.joined(separator: "\n")
     }
 
-    public static func sheet(for round: WalkRound) -> String {
-        JobSheet.markdown(for: round) + """
+    public static func sheet(for round: WalkRound, job: String? = nil) -> String {
+        JobSheet.markdown(for: round, job: job) + """
 
 
         Work through these in this project. Look at each screenshot before changing anything. Make the smallest change that fixes each snag, and tell me which ones you fixed and which you left, with the reason.
@@ -154,10 +162,10 @@ public enum Handoff {
     }
 
     /// Writes the job sheet and a double-clickable command file. Returns the command file.
-    public static func prepare(round: WalkRound, projectFolder: String, claude: String? = nil, in folder: URL = AppFolders.support) throws -> URL {
+    public static func prepare(round: WalkRound, job: String? = nil, projectFolder: String, claude: String? = nil, in folder: URL = AppFolders.support) throws -> URL {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let sheetFile = folder.appendingPathComponent("job-sheet.md")
-        try sheet(for: round).write(to: sheetFile, atomically: true, encoding: .utf8)
+        try sheet(for: round, job: job).write(to: sheetFile, atomically: true, encoding: .utf8)
         let command = folder.appendingPathComponent("Hand to Claude Code.command")
         try script(projectFolder: projectFolder, sheetFile: sheetFile.path, claude: claude).write(to: command, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: command.path)

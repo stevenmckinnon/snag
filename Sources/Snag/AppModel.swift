@@ -4,9 +4,16 @@ import SnagCore
 
 @MainActor
 final class AppModel: ObservableObject {
-    @Published var round = WalkRound() {
-        didSet { if round != oldValue { store.save(round) } }
+    /// Every job. The window shows the open one.
+    @Published private(set) var book = JobBook() {
+        didSet { if book != oldValue { store.save(book) } }
     }
+    /// The open job's screens and snag list.
+    var round: WalkRound {
+        get { book.open.round }
+        set { book.open.round = newValue }
+    }
+    var job: Job { book.open }
     @Published var selectedRoom: Room.ID?
     @Published var selectedSnag: Snag.ID?
     @Published var says = SnailLines.welcome
@@ -29,7 +36,9 @@ final class AppModel: ObservableObject {
 
     let notSnags: NotSnagStore
     let taste: TasteStore
-    private let store: WalkRoundStore
+    private let store: JobStore
+    /// The job the watched window's screens go on, even if the owner opens another meanwhile.
+    private var watchJob: Job.ID?
     private var inspection: Task<Void, Never>?
     /// Bumped by Start over, so a run that's winding down can't touch the new walk-round.
     private var inspectionRun = 0
@@ -39,22 +48,22 @@ final class AppModel: ObservableObject {
     /// The longest one Claude Code call may take before he gives up on it.
     nonisolated static let callTimeLimit: Double = 180
 
-    init(notSnags: NotSnagStore = NotSnagStore(), store: WalkRoundStore = WalkRoundStore(),
+    init(notSnags: NotSnagStore = NotSnagStore(), store: JobStore = JobStore(),
          taste: TasteStore = TasteStore(), restore: Bool = true) {
         self.notSnags = notSnags
         self.store = store
         self.taste = taste
         if restore {
             let saved = store.restore()
-            if let round = saved.round {
-                self.round = round
+            book = saved.book
+            if !round.rooms.isEmpty {
                 selectedRoom = round.rooms.first?.id
                 says = SnailLines.pickedUp(open: round.openCount)
             }
             notice = Self.restoreNotice(saved)
-            // `didSet` doesn't run in init: save the trimmed walk-round now, or the same screenshots
-            // are reported gone at every launch.
-            if !saved.missing.isEmpty { store.save(self.round) }
+            // `didSet` doesn't run in init: save the trimmed jobs now, or the same screenshots are
+            // reported gone at every launch.
+            if !saved.missing.isEmpty { store.save(book) }
         }
         if ClaudeCLI.locate() == nil {
             problem = ClaudeCLI.Failure.notInstalled.localizedDescription
@@ -74,7 +83,7 @@ final class AppModel: ObservableObject {
             }
         }
         // A first visit: he shows what he does on a screen of his own before asking for anything.
-        if restore, round.rooms.isEmpty, !Preferences.welcomed {
+        if restore, book.jobs.allSatisfy(\.round.rooms.isEmpty), !Preferences.welcomed {
             Preferences.welcomed = true
             showSample()
         }
@@ -83,18 +92,23 @@ final class AppModel: ObservableObject {
         watcher.takenNames = { [weak self] in Set(self?.round.rooms.map(\.label) ?? []) }
         watcher.onStop = { [weak self] reason in
             self?.currentWatched = nil
+            self?.watchJob = nil
             self?.says = reason ?? SnailLines.stoppedWatching
         }
     }
 
-    private static func restoreNotice(_ saved: WalkRoundStore.Restored) -> String? {
+    private static func restoreNotice(_ saved: JobStore.Restored) -> String? {
         if saved.keptAside != nil {
-            return "Last time's walk-round couldn't be read, so this is a fresh one. The old file is kept in Snag's folder in Application Support."
+            return "Last time's jobs couldn't be read, so this is a fresh start. The old file is kept in Snag's folder in Application Support."
+        }
+        if saved.sortedFromOneList {
+            let names = saved.book.jobs.map(\.displayName).joined(separator: ", ")
+            return "Your screens are sorted into jobs now, one per app: \(names). Switch between them from the job's name up here."
         }
         switch saved.missing.count {
         case 0: return nil
-        case 1: return "\(URL(fileURLWithPath: saved.missing[0]).lastPathComponent) has gone since last time, so it's off the walk-round."
-        default: return "\(saved.missing.count) screenshots have gone since last time, so they're off the walk-round."
+        case 1: return "\(URL(fileURLWithPath: saved.missing[0]).lastPathComponent) has gone since last time, so it's off its job."
+        default: return "\(saved.missing.count) screenshots have gone since last time, so they're off their jobs."
         }
     }
 
@@ -133,11 +147,16 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Screenshots from a web capture: held to the same limit for one go as chosen files, since one
+    /// Screenshots from a web capture, onto the job for that site: held to the same limit for one go as chosen files, since one
     /// press with the sitemap on can take hundreds. Returns the plain note on what was held back, if any.
     @discardableResult
-    func addWebCaptures(_ urls: [URL]) -> String? {
+    func addWebCaptures(_ urls: [URL], site: String) -> String? {
         clearMessages()
+        if !urls.isEmpty {
+            let before = book.openID
+            putSampleAway()
+            showJob(book.open(source: JobSource.site(site), name: site), from: before)
+        }
         let plan = round.plan(adding: ImageFiles.gather(from: urls), limit: Preferences.screenLimit)
         apply(plan)
         let folder = urls.first?.deletingLastPathComponent()
@@ -295,6 +314,9 @@ final class AppModel: ObservableObject {
         watcher.stop()
         watchedRooms = []
         round = WalkRound()
+        // Screens he was part-way through on other jobs go back in the queue.
+        book.requeueInspecting()
+        inspect()
         selectedRoom = nil
         selectedSnag = nil
         notice = nil
@@ -305,7 +327,7 @@ final class AppModel: ObservableObject {
     // MARK: Inspecting
 
     func inspect() {
-        guard inspection == nil, round.rooms.contains(where: { $0.state == .waiting }) else { return }
+        guard inspection == nil, book.hasWaiting else { return }
         problem = nil
         inspectionRun += 1
         let run = inspectionRun
@@ -330,15 +352,13 @@ final class AppModel: ObservableObject {
             for await (id, result) in group {
                 running -= 1
                 if Task.isCancelled { group.cancelAll(); break }
-                if let index = round.rooms.firstIndex(where: { $0.id == id }) {
-                    switch result {
-                    case .success(let reply): round.rooms[index].take(reply)
-                    case .failure(let error):
-                        let failure = CallProblem(error) ?? CallProblem(message: WalkRoundStore.interrupted, stopsTheRest: false)
-                        round.rooms[index].state = .failed(failure.message)
-                        problem = failure.message
-                        if failure.stopsTheRest { failWaiting(failure.message) }
-                    }
+                // The screen may be on a job that isn't open any more: the answer still goes to it.
+                switch result {
+                case .success(let reply): book.updateRoom(id) { $0.take(reply) }
+                case .failure(let error):
+                    let failure = CallProblem(error) ?? CallProblem(message: WalkRoundStore.interrupted, stopsTheRest: false)
+                    if book.updateRoom(id, { $0.state = .failed(failure.message) }) { problem = failure.message }
+                    if failure.stopsTheRest { book.failWaiting(failure.message) }
                 }
                 reflectWatched()
                 while running < width, let next = claimNextWaiting() {
@@ -357,19 +377,9 @@ final class AppModel: ObservableObject {
         Rubric(taste: taste.load(), notSnags: notSnags.load())
     }
 
-    /// Claude Code can't run at all (not installed, signed out): don't make a doomed call for every
-    /// screen still waiting. They show the same message and come back with Try again.
-    private func failWaiting(_ message: String) {
-        for index in round.rooms.indices where round.rooms[index].state == .waiting {
-            round.rooms[index].state = .failed(message)
-        }
-    }
-
-    /// The next screen nobody has started on, marked as being looked at.
+    /// The next screen nobody has started on, on any job, marked as being looked at.
     private func claimNextWaiting() -> (id: Room.ID, path: String)? {
-        guard let index = round.rooms.firstIndex(where: { $0.state == .waiting }) else { return nil }
-        round.rooms[index].state = .inspecting
-        return (round.rooms[index].id, round.rooms[index].imagePath)
+        book.claimNextWaiting()
     }
 
     private nonisolated static func look(at room: (id: Room.ID, path: String), rubric: Rubric, model: String?) async -> (Room.ID, Result<ClaudeCLI.Reply, Error>) {
@@ -418,17 +428,35 @@ final class AppModel: ObservableObject {
     // MARK: Watching a window
 
     func startWatching(_ entry: WindowList.Entry) {
+        // Which job these screens are for: the app's own, or for a browser or the Simulator, ask.
+        let before = book.openID
+        putSampleAway()
+        if JobSource.needsAsking(app: entry.app) {
+            guard let name = askWhichJob(for: entry) else { return }
+            showJob(book.open(named: name), from: before)
+        } else {
+            showJob(book.open(source: JobSource.app(entry.app), name: entry.app), from: before)
+        }
+        watchJob = book.openID
         problem = nil
         watchedRooms = []
         currentWatched = nil
         watcher.screenLimit = Preferences.screenLimit
+        watcher.automatic = Preferences.watchAutomatically
         if perch == nil {
             let panel = PerchPanel(watcher: watcher)
-            panel.onClick = { [weak self] in self?.comeForward() }
+            // Normally a click on him means "inspect this screen". When he's inspecting every screen
+            // by himself, a click opens Snag instead.
+            panel.onClick = { [weak self] in
+                guard let self else { return }
+                if self.watcher.automatic { self.comeForward() } else { self.watcher.snap() }
+            }
+            panel.onOpenSnag = { [weak self] in self?.comeForward() }
             perch = panel
         }
+        watcher.onSnapFailed = { [weak self] why in self?.problem = why }
         watcher.start(window: entry)
-        says = SnailLines.watching(entry.app)
+        says = SnailLines.watching(entry.app, automatic: watcher.automatic)
     }
 
     func stopWatching() {
@@ -436,6 +464,8 @@ final class AppModel: ObservableObject {
     }
 
     private func watcherSaw(_ url: URL) {
+        // The owner may have opened another job since: this screen still belongs to the watched one.
+        if let watchJob, watchJob != book.openID { openJob(watchJob) }
         guard let id = add([url]).first else { return }
         watchedRooms.append(id)
         currentWatched = id
@@ -554,8 +584,7 @@ final class AppModel: ObservableObject {
                 }
                 try Task.checkCancellation()
                 // Removed, or inspected afresh, while he was looking: this answer is about something else now.
-                guard let now = round.rooms.firstIndex(where: { $0.id == roomID }),
-                      round.rooms[now].stillMatches(asked: open.map(\.id)) else {
+                guard let current = book.room(roomID), current.stillMatches(asked: open.map(\.id)) else {
                     Self.discard(fresh)
                     return
                 }
@@ -565,12 +594,13 @@ final class AppModel: ObservableObject {
                     return
                 }
                 if let fresh {
-                    round.rooms[now].imagePath = fresh.path
+                    book.updateRoom(roomID) { $0.imagePath = fresh.path }
                     ImageCache.forget(oldPath)
                     if fresh.path != oldPath, Recheck.isOwnRecapture(oldPath) { try? FileManager.default.removeItem(atPath: oldPath) }
                 }
-                let ticked = round.rooms[now].apply(answer, asked: open.map(\.id))
-                says = SnailLines.rechecked(fixed: ticked, left: round.rooms[now].openSnags.count)
+                var ticked = 0
+                book.updateRoom(roomID) { ticked = $0.apply(answer, asked: open.map(\.id)) }
+                says = SnailLines.rechecked(fixed: ticked, left: book.room(roomID)?.openSnags.count ?? 0)
                 reflectWatched()
             } catch {
                 Self.discard(fresh)
@@ -617,7 +647,7 @@ final class AppModel: ObservableObject {
             notice = isShowingSample ? "Those are on his sample screen. Show him your app and he'll hand its snags to Claude Code." : "Nothing open to hand over."
             return
         }
-        var folder = Preferences.projectFolder
+        var folder = job.projectFolder
         if let chosen = folder, !Handoff.isFolder(chosen) {
             folder = chooseProject(gone: chosen)
         } else if folder == nil {
@@ -625,7 +655,7 @@ final class AppModel: ObservableObject {
         }
         guard let folder else { return }
         do {
-            let command = try Handoff.prepare(round: round, projectFolder: folder, claude: ClaudeCLI.locate())
+            let command = try Handoff.prepare(round: ownRound, job: job.name.isEmpty ? nil : job.name, projectFolder: folder, claude: ClaudeCLI.locate())
             guard NSWorkspace.shared.open(command) else {
                 problem = "Couldn't open Terminal. The hand-over is ready at \(command.path); open it from Finder."
                 return
@@ -636,27 +666,115 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// `gone` is the project folder that was chosen before and has since been moved or deleted.
+    /// Choose the open job's project folder. `gone` is the one chosen before, since moved or deleted.
     @discardableResult
     func chooseProject(gone: String? = nil) -> String? {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = false
+        let whose = job.name.isEmpty ? "these screens come" : "\(job.name)'s screens come"
         if let gone {
-            panel.message = "The project folder \(URL(fileURLWithPath: gone).lastPathComponent) isn't there any more. Choose the project these screens come from. Claude Code opens there."
+            panel.message = "The project folder \(URL(fileURLWithPath: gone).lastPathComponent) isn't there any more. Choose the project \(whose) from. Claude Code opens there."
         } else {
-            panel.message = "Choose the project folder these screens come from. Claude Code opens there."
+            panel.message = "Choose the project folder \(whose) from. Claude Code opens there for this job."
         }
-        if let previous = Preferences.projectFolder.map({ URL(fileURLWithPath: $0) }) {
+        // Start beside the last project chosen for any job: projects tend to live together.
+        if let previous = (gone ?? Preferences.projectFolder).map({ URL(fileURLWithPath: $0) }) {
             let parent = previous.deletingLastPathComponent()
             if Handoff.isFolder(parent.path) { panel.directoryURL = parent }
         }
         panel.prompt = "Use this project"
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
         Preferences.projectFolder = url.path
-        objectWillChange.send()
+        book.setProjectFolder(url.path, for: book.openID)
         return url.path
+    }
+
+    // MARK: Jobs
+
+    /// After the book has opened a job: bring the window round to it.
+    private func showJob(_ id: Job.ID, from previous: Job.ID) {
+        guard id != previous else { return }
+        selectedRoom = round.rooms.first?.id
+        selectedSnag = nil
+    }
+
+    func openJob(_ id: Job.ID) {
+        guard id != book.openID, book.job(id) != nil else { return }
+        clearMessages()
+        putSampleAway()
+        let before = book.openID
+        book.open(id)
+        showJob(id, from: before)
+        says = round.rooms.isEmpty ? SnailLines.welcome : SnailLines.onJob(job.displayName, open: round.openCount)
+    }
+
+    func newJob() {
+        clearMessages()
+        putSampleAway()
+        let before = book.openID
+        showJob(book.openNew(), from: before)
+        says = SnailLines.welcome
+    }
+
+    func renameJob() {
+        guard let name = Self.askForText(title: "Rename this job", detail: "The name goes at the top of its job sheet.",
+                                         value: job.name, button: "Rename") else { return }
+        book.rename(book.openID, to: name)
+    }
+
+    /// Takes the open job away, with its screens and snag list. The screenshots themselves stay on disk.
+    func deleteJob() {
+        let id = book.openID
+        let alert = NSAlert()
+        alert.messageText = "Delete the job \(job.displayName)?"
+        alert.informativeText = "This takes its \(round.rooms.count == 1 ? "screen" : "\(round.rooms.count) screens") and snag list off Snag. The screenshots stay where they are, and your \"not a snag\" decisions are kept."
+        alert.addButton(withTitle: "Delete job")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons.first?.hasDestructiveAction = true
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        clearMessages()
+        if watchJob == id { watcher.stop() }
+        for room in round.rooms {
+            recheckTasks[room.id]?.cancel()
+            ImageCache.forget(room.imagePath)
+        }
+        book.remove(id)
+        selectedRoom = round.rooms.first?.id
+        selectedSnag = nil
+        says = round.rooms.isEmpty ? SnailLines.welcome : SnailLines.onJob(job.displayName, open: round.openCount)
+    }
+
+    /// A browser or the Simulator shows anybody's screens, so the owner says which job a window is for.
+    /// Nil when they cancel.
+    private func askWhichJob(for entry: WindowList.Entry) -> String? {
+        let names = book.jobs.map(\.name).filter { !$0.isEmpty }
+        let suggestion = JobSource.suggestion(app: entry.app, title: entry.title, jobs: names, open: job.name)
+        return Self.askForText(title: "Which job is this window for?",
+                               detail: "\(entry.app) can show any app or site, so he can't tell from the window. Its screens go on this job's snag list.",
+                               value: suggestion, choices: names, button: "Watch")
+    }
+
+    /// One line of text from the owner. Nil when they cancel or leave it empty.
+    private static func askForText(title: String, detail: String, value: String, choices: [String] = [], button: String) -> String? {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        let field = NSComboBox(frame: NSRect(x: 0, y: 0, width: 260, height: 26))
+        field.addItems(withObjectValues: choices)
+        field.hasVerticalScroller = choices.count > 8
+        field.isButtonBordered = !choices.isEmpty
+        field.completes = true
+        field.stringValue = value
+        field.placeholderString = "Job name"
+        alert.accessoryView = field
+        alert.addButton(withTitle: button)
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
     }
 
     func signOff() {
@@ -675,6 +793,12 @@ enum Preferences {
     static var welcomed: Bool {
         get { defaults.bool(forKey: "welcomed") }
         set { defaults.set(newValue, forKey: "welcomed") }
+    }
+
+    /// Inspect every new screen of a watched window without being asked. Off: the owner clicks him.
+    static var watchAutomatically: Bool {
+        get { defaults.bool(forKey: "watchAutomatically") }
+        set { defaults.set(newValue, forKey: "watchAutomatically") }
     }
 
     /// A Claude Code model alias ("sonnet", "opus", "haiku"), or nil for Claude Code's own choice.

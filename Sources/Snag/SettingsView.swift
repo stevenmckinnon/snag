@@ -6,6 +6,7 @@ struct SettingsView: View {
     @ObservedObject var model: AppModel
     @AppStorage("model") private var modelAlias = ""
     @AppStorage("screenLimit") private var screenLimit = 40
+    @AppStorage("watchAutomatically") private var watchAutomatically = false
     @State private var taste = ""
     @State private var savedTaste = ""
     @State private var tasteProblem: String?
@@ -31,21 +32,25 @@ struct SettingsView: View {
             Text("Each screen is one Claude Code request on your own account. Smaller models are quicker and cheaper, and miss more.")
                 .font(.callout).foregroundStyle(.secondary)
 
-            Stepper("At most \(screenLimit) new screens at a time", value: $screenLimit, in: 5...200, step: 5)
-            Text("Watching pauses after this many new screens, and a big folder of screenshots goes on this many at a time, so nothing runs up usage while you're not looking.")
+            Toggle("Inspect every new screen by himself when watching a window", isOn: $watchAutomatically)
+            Text("Off: he sits on the window and inspects a screen when you click him. On: he looks at the window twice a second and inspects each new screen you land on, which can slow the app you're using. Takes effect the next time you watch a window.")
                 .font(.callout).foregroundStyle(.secondary)
 
-            LabeledContent("Project for hand-over") {
+            Stepper("At most \(screenLimit) new screens at a time", value: $screenLimit, in: 5...200, step: 5)
+            Text("Automatic watching pauses after this many new screens, and a big folder of screenshots goes on this many at a time, so nothing runs up usage while you're not looking.")
+                .font(.callout).foregroundStyle(.secondary)
+
+            LabeledContent("Project for \(model.job.displayName)") {
                 HStack {
                     Text(projectName)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .help(Preferences.projectFolder ?? "")
+                        .help(model.job.projectFolder ?? "")
                     Button("Choose…") { model.chooseProject() }
                 }
             }
-            Text("\"Hand to Claude Code\" opens Claude Code in this folder.")
+            Text("\"Hand to Claude Code\" opens Claude Code in this folder for the job that's open. Every job has its own.")
                 .font(.callout).foregroundStyle(.secondary)
         }
         .formStyle(.grouped)
@@ -86,7 +91,7 @@ struct SettingsView: View {
     }
 
     private var projectName: String {
-        guard let folder = Preferences.projectFolder else { return "Not chosen" }
+        guard let folder = model.job.projectFolder else { return "Not chosen" }
         let name = URL(fileURLWithPath: folder).lastPathComponent
         return Handoff.isFolder(folder) ? name : "\(name) (not there any more)"
     }

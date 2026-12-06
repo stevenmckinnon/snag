@@ -12,6 +12,8 @@ import SnagCore
 final class PerchPanel: NSPanel {
     /// The owner clicked the snail.
     var onClick: (() -> Void)?
+    /// "Open Snag" from the right-click menu.
+    var onOpenSnag: (() -> Void)?
     /// "Stop watching" from the right-click menu. Stops the Watcher unless set.
     var onStopWatching: (() -> Void)?
     /// Where he'd sit each time that changes (nil when there's no window to sit on), and whether a
@@ -59,7 +61,7 @@ final class PerchPanel: NSPanel {
             .store(in: &subscriptions)
         Publishers.CombineLatest(watcher.$window, watcher.$state)
             .sink { [weak self] window, state in
-                let line = window.map { state.summary(app: $0.app) }
+                let line = window.map { state.summary(app: $0.app, automatic: watcher.automatic) }
                 self?.clicks.toolTip = line
                 self?.clicks.setAccessibilityLabel(line)
             }
@@ -94,6 +96,9 @@ final class PerchPanel: NSPanel {
 
     private func menuItems() -> [NSMenuItem] {
         var items: [NSMenuItem] = []
+        items.append(ClosureItem(title: "Inspect this screen") { [weak self] in self?.watcher.snap() })
+        items.append(ClosureItem(title: "Open Snag") { [weak self] in self?.onOpenSnag?() })
+        items.append(.separator())
         if watcher.canCarryOn {
             items.append(ClosureItem(title: "Carry on watching") { [weak self] in self?.watcher.resume() })
         }
@@ -118,6 +123,11 @@ private final class ClickView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {}
+
+    // A pointing hand: he's something to press.
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .pointingHand)
+    }
 
     override func mouseUp(with event: NSEvent) {
         if bounds.contains(convert(event.locationInWindow, from: nil)) { onClick?() }

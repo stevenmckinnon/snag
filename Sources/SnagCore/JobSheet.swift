@@ -2,12 +2,14 @@ import Foundation
 
 /// The open snags, written for a coding agent to pick up and fix.
 public enum JobSheet {
-    public static func markdown(for round: WalkRound) -> String {
+    /// `job` is the app or site these screens are from, named in the heading so the reader can tell
+    /// straight away if it has been handed the wrong project's list.
+    public static func markdown(for round: WalkRound, job: String? = nil) -> String {
         let rooms = round.rooms.filter { !$0.openSnags.isEmpty }
         guard !rooms.isEmpty else { return "No open snags." }
 
         var lines = [
-            "# Snag list",
+            job.map { "# Snag list: \(oneLine($0))" } ?? "# Snag list",
             "",
             "Visual faults found on a walk-round of the app. Fix each one, then re-take the screenshot to check it.",
             "Regions are percentages of the screenshot, from the top-left.",

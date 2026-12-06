@@ -84,7 +84,7 @@ enum DevRender {
     static func render(to output: String, screenshots: [String]) {
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("snag-render-\(UUID().uuidString)")
         let model = AppModel(notSnags: NotSnagStore(file: scratch.appendingPathComponent("not-snags.json")),
-                             store: WalkRoundStore(file: scratch.appendingPathComponent("walk-round.json")), restore: false)
+                             store: JobStore(file: scratch.appendingPathComponent("jobs.json"), legacy: WalkRoundStore(file: scratch.appendingPathComponent("walk-round.json"))), restore: false)
         if !screenshots.isEmpty {
             let samples: [[Snag]] = [
                 [

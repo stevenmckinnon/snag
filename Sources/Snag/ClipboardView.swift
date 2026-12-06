@@ -157,39 +157,56 @@ struct ClipboardView: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 6) {
-            Button { model.copyJobSheet() } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: model.justCopied ? "checkmark" : "doc.on.doc")
-                        .font(.system(size: 12, weight: .semibold))
-                        .frame(width: 15, height: 15)
-                    if model.justCopied { Text("Copied") }
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                Button { model.copyJobSheet() } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: model.justCopied ? "checkmark" : "doc.on.doc")
+                            .font(.system(size: 12, weight: .semibold))
+                            .frame(width: 15, height: 15)
+                        if model.justCopied { Text("Copied") }
+                    }
+                    .foregroundStyle(model.justCopied ? Theme.fixed : Theme.ink)
                 }
-                .foregroundStyle(model.justCopied ? Theme.fixed : Theme.ink)
-            }
-            .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.7), value: model.justCopied)
-            .buttonStyle(PaperButtonStyle(prominent: false))
-            .disabled(model.round.openCount == 0)
-            .help("Copy every open snag as Markdown")
-            .accessibilityLabel(model.justCopied ? "Job sheet copied" : "Copy job sheet")
-
-            Button("Hand to Claude Code") { model.handToClaude() }
+                .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.7), value: model.justCopied)
                 .buttonStyle(PaperButtonStyle(prominent: false))
-                .lineLimit(1)
-                .fixedSize()
                 .disabled(model.round.openCount == 0)
-                .help(handOverHelp)
+                .help("Copy every open snag as Markdown")
+                .accessibilityLabel(model.justCopied ? "Job sheet copied" : "Copy job sheet")
 
-            Spacer(minLength: 0)
+                Button("Hand to Claude Code") { model.handToClaude() }
+                    .buttonStyle(PaperButtonStyle(prominent: false))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .disabled(model.round.openCount == 0)
+                    .help(handOverHelp)
 
-            Button("Sign off") { model.signOff() }
-                .buttonStyle(PaperButtonStyle(prominent: true))
+                Spacer(minLength: 0)
+
+                Button("Sign off") { model.signOff() }
+                    .buttonStyle(PaperButtonStyle(prominent: true))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .disabled(!model.round.canSignOff || model.signedOff)
+                    .help(model.round.canSignOff ? "Every screen inspected, nothing open" : "Sign off once every screen is inspected and no snags are open")
+            }
+            // Where a hand-over goes, in plain sight, so one job's snags can't land in another's project.
+            Text(destination)
+                .font(Theme.label(9, weight: .semibold))
+                .kerning(0.8)
+                .foregroundStyle(Theme.inkDim)
                 .lineLimit(1)
-                .fixedSize()
-                .disabled(!model.round.canSignOff || model.signedOff)
-                .help(model.round.canSignOff ? "Every screen inspected, nothing open" : "Sign off once every screen is inspected and no snags are open")
+                .truncationMode(.middle)
+                .help(handOverHelp)
         }
         .padding(12)
+    }
+
+    private var destination: String {
+        let job = model.job.displayName.uppercased()
+        guard let folder = model.job.projectFolder else { return "\(job)  →  PROJECT FOLDER NOT CHOSEN YET" }
+        let name = URL(fileURLWithPath: folder).lastPathComponent
+        return Handoff.isFolder(folder) ? "\(job)  →  \(name)" : "\(job)  →  \(name) (NOT THERE ANY MORE)"
     }
 
     /// Green only once every screen has been looked at and nothing is open, not while he's still looking.
@@ -198,14 +215,14 @@ struct ClipboardView: View {
     }
 
     private var handOverHelp: String {
-        if let folder = Preferences.projectFolder {
+        if let folder = model.job.projectFolder {
             let name = URL(fileURLWithPath: folder).lastPathComponent
             guard Handoff.isFolder(folder) else {
                 return "The project folder \(name) isn't there any more. You choose it again first."
             }
-            return "Opens Claude Code in \(name), in Terminal, with the open snags. Change the project in Settings."
+            return "Opens Claude Code in \(name), in Terminal, with this job's open snags. Change the folder from the job in the sidebar."
         }
-        return "Opens Claude Code in your project with the open snags. You choose the project folder first."
+        return "Opens Claude Code in this job's project with its open snags. You choose the project folder first."
     }
 }
 

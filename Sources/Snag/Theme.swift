@@ -31,7 +31,7 @@ enum Theme {
     static let clipTop = Color(white: 0.82)
     static let clipBottom = Color(white: 0.58)
 
-    /// The strip across the top that he walks along, and the site plan's column.
+    /// The strip across the top that he walks along, and the sidebar.
     static let headerFill = Color(red: 0.04, green: 0.09, blue: 0.19).opacity(0.72)
     static let panelFill = Color(red: 0.04, green: 0.09, blue: 0.19).opacity(0.38)
     /// A drawn line between parts of the sheet.

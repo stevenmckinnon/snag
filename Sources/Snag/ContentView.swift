@@ -18,12 +18,15 @@ struct ContentView: View {
     var body: some View {
         VStack(spacing: 0) {
             HeaderBar(model: model, watcher: watcher, addWeb: { capturingWeb = true }, watch: { pickingWindow = true })
-            if model.round.rooms.isEmpty {
-                EmptySite(model: model, targeted: dropTargeted, addWeb: { capturingWeb = true }, watch: { pickingWindow = true })
-            } else {
-                HStack(spacing: 0) {
-                    SitePlan(model: model)
+            HStack(spacing: 0) {
+                // The list of jobs stays out of the way until there is a job to list.
+                if model.book.jobs.count > 1 || !model.job.isBlank {
+                    Sidebar(model: model)
                         .frame(width: 236)
+                }
+                if model.round.rooms.isEmpty {
+                    EmptySite(model: model, targeted: dropTargeted, addWeb: { capturingWeb = true }, watch: { pickingWindow = true })
+                } else {
                     StageView(model: model)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     ClipboardView(model: model)
@@ -45,7 +48,7 @@ struct ContentView: View {
             return true
         }
         .sheet(isPresented: $capturingWeb) {
-            WebCaptureSheet(onCaptured: { model.addWebCaptures($0) }, dismiss: { capturingWeb = false })
+            WebCaptureSheet(onCaptured: { model.addWebCaptures($0, site: $1) }, dismiss: { capturingWeb = false })
         }
         .sheet(isPresented: $pickingWindow) {
             WindowPickerSheet(onPick: { entry in
@@ -110,8 +113,8 @@ struct HeaderBar: View {
                          dismiss: model.problem != nil || model.notice != nil ? { model.dismissMessage() } : nil)
                 .padding(.bottom, 10)
             Spacer(minLength: 12)
-            if !model.round.rooms.isEmpty || watcher.window != nil {
-                HStack(spacing: 4) {
+            HStack(spacing: 4) {
+                if !model.round.rooms.isEmpty || watcher.window != nil {
                     watchControl
                         .padding(.trailing, 6)
                     Menu {
@@ -127,14 +130,14 @@ struct HeaderBar: View {
 
                     Button("Start over", systemImage: "arrow.counterclockwise") { confirmingStartOver = true }
                         .buttonStyle(ChalkButtonStyle(quiet: true))
-                        .confirmationDialog("Start a new walk-round?", isPresented: $confirmingStartOver) {
-                            Button("Clear this walk-round", role: .destructive) { model.startOver() }
+                        .confirmationDialog("Start \(model.job.displayName) over?", isPresented: $confirmingStartOver) {
+                            Button("Clear this job's screens", role: .destructive) { model.startOver() }
                         } message: {
-                            Text("This clears every screen and its snag list. Your \"not a snag\" decisions are kept.")
+                            Text("This clears every screen on this job and its snag list. Other jobs and your \"not a snag\" decisions are kept.")
                         }
                 }
-                .padding(.bottom, 13)
             }
+            .padding(.bottom, 13)
         }
         .padding(.leading, Theme.windowButtonsWidth + 10)
         .padding(.trailing, 16)
@@ -174,7 +177,7 @@ struct HeaderBar: View {
             .padding(.vertical, 6)
             .background(Theme.tape.opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Theme.tape.opacity(0.5), lineWidth: 1))
-            .help(pauseReason ?? "He takes a screenshot each time this window settles on a new screen")
+            .help(pauseReason ?? (watcher.automatic ? "He takes a screenshot each time this window settles on a new screen" : "Click him on that window to inspect the screen that's up"))
         } else {
             Button("Watch a window", systemImage: "eye") { watch() }
                 .buttonStyle(ChalkButtonStyle(prominent: true))
@@ -316,7 +319,7 @@ struct EmptySite: View {
             }
             Grid(horizontalSpacing: 12, verticalSpacing: 12) {
                 GridRow {
-                    SourceTile(icon: "eye", title: "Watch a window", detail: "Use your app as normal. He inspects each screen you land on.", action: watch)
+                    SourceTile(icon: "eye", title: "Watch a window", detail: "He sits on your app's window. Click him to inspect the screen that's up.", action: watch)
                     SourceTile(icon: "photo.on.rectangle", title: "Screenshots", detail: "Choose files or a folder, or drop them anywhere here.", action: model.choose)
                 }
                 GridRow {
@@ -376,57 +379,172 @@ struct SourceTile: View {
     }
 }
 
-// MARK: Site plan: every screen on the walk-round
+// MARK: Sidebar: every job, with the open one's screens under it
 
-struct SitePlan: View {
+struct Sidebar: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("SITE PLAN")
+                Text("JOBS")
                     .font(Theme.label(11, weight: .semibold))
                     .kerning(1.4)
+                    .foregroundStyle(Theme.chalkDim)
                 Spacer()
-                Text("\(model.round.inspectedCount)/\(model.round.rooms.count)")
-                    .font(Theme.label(11))
-                    .accessibilityLabel("\(model.round.inspectedCount) of \(model.round.rooms.count) screens inspected")
+                Button { model.newJob() } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.chalk)
+                        .frame(width: 24, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(model.job.isBlank)
+                .opacity(model.job.isBlank ? 0.35 : 1)
+                .help("New job")
+                .accessibilityLabel("New job")
             }
-            .foregroundStyle(Theme.chalkDim)
-            .padding(.horizontal, 18)
-            .padding(.top, 14)
+            .padding(.leading, 18)
+            .padding(.trailing, 12)
+            .padding(.top, 12)
             Scroller {
-                VStack(spacing: 4) {
-                    ForEach(model.round.rooms) { room in
-                        // A button, so the site plan can be used from the keyboard and VoiceOver.
-                        Button {
-                            model.selectedRoom = room.id
-                            model.selectedSnag = nil
-                        } label: {
-                            RoomRow(room: room, selected: room.id == model.selectedRoom)
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(model.book.jobs) { job in
+                        let open = job.id == model.book.openID
+                        JobRow(model: model, job: job, open: open)
+                        if open {
+                            screens
+                                .padding(.bottom, 8)
                         }
-                        .buttonStyle(.plain)
-                            .contextMenu {
-                                if room.hasFailed {
-                                    Button("Try Again") { model.retry(room.id) }
-                                }
-                                Button("Look Again") { model.recheck(room.id) }
-                                    .disabled(room.openSnags.isEmpty || room.state != .done || model.rechecking.contains(room.id))
-                                Button("Show in Finder") {
-                                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: room.imagePath)])
-                                }
-                                Divider()
-                                Button("Remove from Walk-Round", role: .destructive) { model.remove(room.id) }
-                            }
                     }
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 10)
                 .padding(.bottom, 16)
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.panelFill)
         .overlay(alignment: .trailing) { Rectangle().fill(Theme.hairline).frame(width: 1) }
+    }
+
+    /// The open job's screens, hung under its name.
+    @ViewBuilder private var screens: some View {
+        if model.round.rooms.isEmpty {
+            Text("No screens yet")
+                .font(Theme.body(12))
+                .foregroundStyle(Theme.chalkDim)
+                .padding(.leading, 26)
+                .padding(.vertical, 4)
+        } else {
+            VStack(spacing: 4) {
+                ForEach(model.round.rooms) { room in
+                    // A button, so the list can be used from the keyboard and VoiceOver.
+                    Button {
+                        model.selectedRoom = room.id
+                        model.selectedSnag = nil
+                    } label: {
+                        RoomRow(room: room, selected: room.id == model.selectedRoom)
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        if room.hasFailed {
+                            Button("Try Again") { model.retry(room.id) }
+                        }
+                        Button("Look Again") { model.recheck(room.id) }
+                            .disabled(room.openSnags.isEmpty || room.state != .done || model.rechecking.contains(room.id))
+                        Button("Show in Finder") {
+                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: room.imagePath)])
+                        }
+                        Divider()
+                        Button("Remove from Job", role: .destructive) { model.remove(room.id) }
+                    }
+                }
+            }
+            .padding(.leading, 8)
+            .padding(.top, 2)
+        }
+    }
+}
+
+/// One job in the sidebar. Clicking it opens the job; what can be done with it is under the dots.
+struct JobRow: View {
+    @ObservedObject var model: AppModel
+    var job: Job
+    var open: Bool
+    @State private var hovering = false
+
+    private var count: Int { job.round.openCount }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button { model.openJob(job.id) } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: open ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(Theme.chalkDim)
+                        .frame(width: 10)
+                    Text(job.displayName)
+                        .font(Theme.body(13, weight: open ? .semibold : .medium))
+                        .foregroundStyle(open ? Theme.chalk : Theme.chalk.opacity(0.82))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 4)
+                    if open, !job.round.rooms.isEmpty {
+                        Text("\(job.round.inspectedCount)/\(job.round.rooms.count)")
+                            .font(Theme.label(10))
+                            .foregroundStyle(Theme.chalkDim)
+                            .accessibilityLabel("\(job.round.inspectedCount) of \(job.round.rooms.count) screens inspected")
+                    } else if count > 0 {
+                        Text("\(count)")
+                            .font(Theme.label(10, weight: .semibold))
+                            .foregroundStyle(Theme.chalk)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(Color.white.opacity(0.12), in: Capsule())
+                            .accessibilityLabel("\(count) open \(count == 1 ? "snag" : "snags")")
+                    }
+                }
+                .padding(.leading, 8)
+                .padding(.vertical, 7)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(open ? .isSelected : [])
+            Menu { actions } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.chalk)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            // Kept in the layout so the row doesn't shift, and reachable from the keyboard.
+            .opacity(hovering || open ? 1 : 0)
+            .help("Rename, choose a project folder or delete")
+            .accessibilityLabel("Actions for \(job.displayName)")
+            .padding(.trailing, 4)
+        }
+        .background(open ? Color.white.opacity(0.1) : (hovering ? Color.white.opacity(0.06) : .clear),
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .onHover { hovering = $0 }
+        .contextMenu { actions }
+        .help(job.projectFolder.map { "Hands over to \($0)" } ?? "No project folder chosen yet")
+    }
+
+    /// These act on the open job, so the job is opened first.
+    @ViewBuilder private var actions: some View {
+        Button("Rename…", systemImage: "pencil") { model.openJob(job.id); model.renameJob() }
+        Button(job.projectFolder == nil ? "Choose project folder…" : "Change project folder…", systemImage: "folder") {
+            model.openJob(job.id)
+            _ = model.chooseProject()
+        }
+        Divider()
+        Button("Delete job…", systemImage: "trash", role: .destructive) { model.openJob(job.id); model.deleteJob() }
+            .disabled(job.isBlank)
     }
 }
 

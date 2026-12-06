@@ -18,11 +18,13 @@ isn't, he says so and how to fix it, and the message clears by itself when you c
 
 ## Showing him round
 
-- **Watch a window.** Pick a simulator, one of your Mac apps or a browser window, then use it as normal.
-  He sits on the top edge of that window and inspects each screen you land on. His badge shows the
-  result: a count when he's found something, a tick when it's clean. Click him to see the list.
-  Needs the Screen Recording permission; after allowing it in System Settings, quit and reopen Snag.
-  He pauses after 40 new screens (change it in Settings).
+- **Watch a window.** Pick a simulator, one of your Mac apps or a browser window. He sits on the top
+  edge of that window, facing it. Click him to inspect the screen that's up; his badge shows the result:
+  a count when he's found something, a tick when it's clean. Right-click him to open Snag or stop.
+  Nothing is captured until you click. Needs the Screen Recording permission; after allowing it in
+  System Settings, quit and reopen Snag.
+  In Settings you can have him inspect every new screen by himself instead: he then looks at the window
+  twice a second, which can slow the app you're using, and pauses after 40 new screens.
 - **Screenshots.** Choose files or a folder, or drop them on the window. HEIC and TIFF files are
   handed to Claude as PNG copies.
 - **A web page.** He loads it at phone, tablet and desktop sizes, light or dark, the first screen or the
@@ -39,13 +41,28 @@ says what was held back.
    region he means.
 2. **Decide.** "Fixed" ticks it off. "Not a snag" dismisses it and is remembered, so he stops raising
    that sort of thing (manage the list in Settings).
-3. **Hand to Claude Code** opens Claude Code in your project, in Terminal, with every open snag as its
-   first message. The copy button puts the same job sheet on your clipboard.
+3. **Hand to Claude Code** opens Claude Code in the open job's project, in Terminal, with that job's
+   open snags as its first message. The copy button puts the same job sheet on your clipboard.
 4. **Look again** after a fix: he looks at the screen once more and ticks off what's gone. If it's the
    screen on the watched window, he takes a new capture of it first.
 5. **Sign off** once every screen is inspected and nothing is open.
 
-The walk-round is kept between launches.
+## Jobs
+
+Each app or site is its own job, with its own screens, snag list and project folder, so one project's
+snags never go to another's. Screens file themselves: watching a Bin Man window puts them on a "Bin Man"
+job, and a web capture goes on a job named after the site. A browser or the Simulator can show anything,
+so for those he asks once which job the window is for. Screenshots you add by hand go on the job
+that's open.
+
+Jobs are listed down the left, with the open job's screens under its name. Click a job to switch to
+it, the plus to start a new one, and the dots on a job (or a right-click) to rename it, choose its
+project folder or delete it. The line under the snag list's buttons says where a hand-over will go. He asks
+for the project folder the first time a job is handed over.
+
+Jobs are kept between launches (`jobs.json` in Snag's Application Support folder). A walk-round from
+before jobs existed is sorted into jobs by app the first time, and its file kept beside as
+`walk-round before jobs.json`.
 
 ## How he looks
 

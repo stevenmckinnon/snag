@@ -79,8 +79,18 @@ enum SnailLines {
         open == 0 ? "Back again. Nothing open from last time." : "Back again. \(open) still open from last time."
     }
 
-    static func watching(_ app: String) -> String {
-        "I'm on \(app). Use it as normal and I'll look at each screen you land on."
+    static func onJob(_ name: String, open: Int) -> String {
+        switch open {
+        case 0: return "\(name). Nothing open on this one."
+        case 1: return "\(name). One snag still open."
+        default: return "\(name). \(open) snags still open."
+        }
+    }
+
+    static func watching(_ app: String, automatic: Bool = false) -> String {
+        automatic
+            ? "I'm on \(app). Use it as normal and I'll look at each screen you land on."
+            : "I'm on \(app). Click me when there's a screen you want looked at."
     }
 
     static let stoppedWatching = "Stopped watching. The list is still here."

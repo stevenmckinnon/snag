@@ -2,7 +2,9 @@ import AppKit
 import Combine
 import SnagCore
 
-/// Follows one window while the owner uses it, and takes a picture each time a new screen settles.
+/// Follows one window while the owner uses it. By default it only keeps the snail on the window and
+/// takes a picture when asked (`snap()`). With `automatic` on, it also looks at the window twice a
+/// second and takes a picture each time a new screen settles, which costs the watched app some speed.
 @MainActor
 final class Watcher: ObservableObject {
     /// What the perch shows.
@@ -51,6 +53,13 @@ final class Watcher: ObservableObject {
     /// Names already on the walk-round, so a new picture never shares one.
     var takenNames: () -> Set<String> = { [] }
 
+    /// Look at the window all the time and inspect each new screen without being asked. Read at `start`.
+    var automatic = false
+    /// True while a picture the owner asked for is being taken.
+    @Published private(set) var snapping = false
+    /// A picture the owner asked for couldn't be taken, and why.
+    var onSnapFailed: ((String) -> Void)?
+
     /// New screens allowed before he pauses, so a busy app can't run up a bill unattended.
     var screenLimit = 40
     /// Seconds between looks at the window.
@@ -90,6 +99,12 @@ final class Watcher: ObservableObject {
     private var shown: Int?
     /// The window has gone; waiting a moment to see whether its app is quitting too.
     private var ending: Task<Void, Never>?
+    /// Numbers for pictures the owner asked for, kept apart from the detector's own.
+    private var askedFor = 0
+    /// Ticks of the tracking timer, and when the window last moved: he follows a moving window at
+    /// full speed and checks on a still one far less often.
+    private var ticks = 0
+    private var movedAt: TimeInterval = 0
 
     var isWatching: Bool { window != nil }
 
@@ -123,13 +138,20 @@ final class Watcher: ObservableObject {
         publishState()
         track()
 
-        // Often enough that the perch keeps up with a dragged window.
+        // Often enough that the perch keeps up with a dragged window; a still window is only checked
+        // a few times a second, so following it costs next to nothing.
         let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.track() }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.ticks += 1
+                let moving = ProcessInfo.processInfo.systemUptime - self.movedAt < 0.6
+                if moving || self.ticks % 8 == 0 { self.track() }
+            }
         }
         RunLoop.main.add(timer, forMode: .common)
         tracking = timer
 
+        guard automatic else { return }
         let session = self.session
         polling = Task { [weak self] in
             while !Task.isCancelled {
@@ -138,6 +160,27 @@ final class Watcher: ObservableObject {
                 let interval = watcher.pollInterval
                 try? await Task.sleep(for: .seconds(interval))
             }
+        }
+    }
+
+    /// The owner asked for the screen that's up right now: take it at full size and hand it over.
+    func snap() {
+        guard let window, !snapping else { return }
+        if !WindowCapture.hasPermission {
+            pause = WindowCapture.Failure.noPermission.localizedDescription
+            publishState()
+            return
+        }
+        guard onScreen, serverFrame != nil else {
+            onSnapFailed?("He can't see \(window.app)'s window just now. Bring it back on screen and click him again.")
+            return
+        }
+        snapping = true
+        askedFor -= 1
+        let index = askedFor, session = self.session
+        Task { [weak self] in
+            await self?.save(index, of: window, session: session, askedFor: true)
+            self?.snapping = false
         }
     }
 
@@ -250,6 +293,7 @@ final class Watcher: ObservableObject {
         case .onScreen:
             ending?.cancel(); ending = nil
             guard case .onScreen(let frame) = whereabouts else { return }
+            if serverFrame != frame { movedAt = ProcessInfo.processInfo.systemUptime }
             serverFrame = frame
             let flipped = frame.flippedToAppKit
             bounds = flipped
@@ -320,7 +364,7 @@ final class Watcher: ObservableObject {
     }
 
     /// Takes the screen at full size and writes it out. `index` is the detector's number for it.
-    private func save(_ index: Int, of window: WindowList.Entry, session: Int) async {
+    private func save(_ index: Int, of window: WindowList.Entry, session: Int, askedFor: Bool = false) async {
         guard let folder, saved[index] == nil else { return }
         let file = folder.appendingPathComponent(WindowRules.screenName(app: window.app, number: screenCount + 1, taken: takenNames()) + ".png")
         let frame = serverFrame
@@ -336,11 +380,16 @@ final class Watcher: ObservableObject {
             return
         } catch WindowCapture.Failure.windowGone {
             // It went off screen just then. It'll be saved when it's seen again.
+            if askedFor { onSnapFailed?("The window went off screen before he could take it. Click him again.") }
             return
         } catch {
             guard session == self.session else { return }
-            pause = error.localizedDescription
-            publishState()
+            if askedFor {
+                onSnapFailed?("Couldn't take that screen: \(error.localizedDescription)")
+            } else {
+                pause = error.localizedDescription
+                publishState()
+            }
             return
         }
         guard session == self.session else { return }
@@ -349,6 +398,8 @@ final class Watcher: ObservableObject {
         screenCount += 1
         screensSinceResume += 1
         onNewScreen?(file)
+        // A screen the owner asked for is never a surprise, so it doesn't count towards the pause.
+        guard !askedFor else { return }
         let limit = max(1, screenLimit)
         if screensSinceResume >= limit {
             pause = "Paused after \(limit) new screens, so nothing runs up a bill unattended. Carry on from Snag."

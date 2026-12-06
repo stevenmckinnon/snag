@@ -38,7 +38,7 @@ struct StageView: View {
                 }
                 .padding(24)
             } else {
-                Text("Pick a screen from the site plan")
+                Text("Pick a screen from the sidebar")
                     .font(Theme.body(13))
                     .foregroundStyle(Theme.chalkDim)
             }
@@ -65,7 +65,7 @@ struct StageView: View {
         case .waiting:
             Text("WAITING HIS TURN").font(Theme.label(11, weight: .semibold)).kerning(1.4).foregroundStyle(Theme.chalkDim)
         case .done:
-            // The site plan and the snag list name the screen; this says which file it is.
+            // The sidebar and the snag list name the screen; this says which file it is.
             Text(SampleScreen.isSample(room) ? "HIS SAMPLE SCREEN · TRY FIXED AND NOT A SNAG, THEN SHOW HIM YOURS" : room.label.uppercased())
                 .font(Theme.label(11, weight: .semibold))
                 .kerning(1.2)

@@ -111,14 +111,16 @@ struct LivePerchView: View {
 
 extension Watcher.State {
     /// One plain line for the tooltip and VoiceOver.
-    func summary(app: String) -> String {
+    func summary(app: String, automatic: Bool = false) -> String {
+        // Automatic: a click opens Snag. Otherwise a click inspects the screen that's up.
+        let more = automatic ? "Click to open Snag." : "Click to inspect this screen. Right-click to open Snag."
         switch self {
-        case .watching: return "Watching \(app). Click to open Snag."
+        case .watching: return automatic ? "Watching \(app). \(more)" : "On \(app). \(more)"
         case .looking: return "Inspecting a screen of \(app)."
         case .found(let count, let major):
             let snags = count == 1 ? "1 open snag" : "\(count) open snags"
-            return major ? "\(snags), at least one major. Click to see." : "\(snags). Click to see."
-        case .clean: return "Nothing to send back on that screen."
+            return major ? "\(snags), at least one major. \(more)" : "\(snags). \(more)"
+        case .clean: return "Nothing to send back on that screen. \(more)"
         case .paused(let reason): return reason
         }
     }

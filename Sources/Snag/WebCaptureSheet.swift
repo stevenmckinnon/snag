@@ -5,7 +5,8 @@ import SnagCore
 /// Knows nothing about the rest of the app: files go out through `onCaptured`, which says what (if
 /// anything) the screen limit held back.
 struct WebCaptureSheet: View {
-    var onCaptured: ([URL]) -> String?
+    /// The files and the site they're from ("steve.mn").
+    var onCaptured: ([URL], String) -> String?
     var dismiss: () -> Void
 
     @State private var address: String
@@ -28,7 +29,7 @@ struct WebCaptureSheet: View {
     /// `address`, `progress`, `problem` and the options are only for drawing the sheet to an image in a chosen state.
     init(address: String = "", progress: String? = nil, problem: String? = nil,
          appearance: WebAppearance = .dark, wholePage: Bool = false, everyPage: Bool = false,
-         onCaptured: @escaping ([URL]) -> String?, dismiss: @escaping () -> Void) {
+         onCaptured: @escaping ([URL], String) -> String?, dismiss: @escaping () -> Void) {
         _appearance = State(initialValue: appearance)
         _wholePage = State(initialValue: wholePage)
         _everyPage = State(initialValue: everyPage)
@@ -284,7 +285,7 @@ struct WebCaptureSheet: View {
             do {
                 let outcome = try await WebCapture().run(request, progress: { if jobID == id { progress = $0 } })
                 guard !Task.isCancelled, jobID == id else { return }
-                let heldBack = onCaptured(outcome.files)
+                let heldBack = onCaptured(outcome.files, WebShot.site(url))
                 let said = (heldBack.map { [$0] } ?? []) + outcome.notes
                 // Nothing to report: straight back to the walk-round.
                 if said.isEmpty { dismiss() } else { notes = said }

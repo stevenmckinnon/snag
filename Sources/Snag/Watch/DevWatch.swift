@@ -81,6 +81,7 @@ enum DevWatch {
         app.setActivationPolicy(.accessory)
 
         let watcher = Watcher()
+        watcher.automatic = true
         watcher.captureRoot = out
         if let limit { watcher.screenLimit = limit }
         let perch = PerchPanel(watcher: watcher)
