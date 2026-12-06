@@ -6,8 +6,9 @@ import SnagCore
 /// Makes two Claude Code calls per fault case, so a run of twenty costs a couple of dollars.
 enum DevScorecard {
     /// `Snag --rulings` says what has been kept and what marking against it would cost. Free.
-    /// `Snag --rulings --run [--taste file.md] [--model alias] [--out dir]` runs it: one inspection a
-    /// screen and one judge call a ruling.
+    /// `Snag --rulings --run [--taste file.md] [--model alias] [--out dir] [--reminded]` runs it: one
+    /// inspection a screen and one judge call a ruling. `--reminded` reminds each inspection of its
+    /// job's dismissals, as a real one is; without it the rules are marked by themselves.
     static func runRulingsIfAsked(_ arguments: [String]) -> Bool {
         guard arguments.contains("--rulings") else { return false }
         func value(after name: String) -> String? {
@@ -35,9 +36,10 @@ enum DevScorecard {
         let out = value(after: "--out").map { URL(fileURLWithPath: $0) }
             ?? AppFolders.support.appendingPathComponent("scorecard/runs", isDirectory: true)
         let model = value(after: "--model")
+        let reminded = arguments.contains("--reminded")
         let done = DispatchSemaphore(value: 0)
         Task.detached {
-            let run = await Scorecard.run(rulings: rulings, screens: store.screens, taste: taste, model: model) { screen in
+            let run = await Scorecard.run(rulings: rulings, screens: store.screens, taste: taste, model: model, reminded: reminded) { screen in
                 say("\(screen.screen ?? screen.image): \(screen.error ?? "\(screen.rulings.filter { $0.raised == true }.count) of \(screen.rulings.count) raised")")
             }
             print(Scorecard.markdown(for: run))

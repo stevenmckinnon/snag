@@ -57,8 +57,11 @@ public struct Rubric: Sendable {
         """
         let recent = notSnags.suffix(Rubric.maxNotSnagsInPrompt)
         if !recent.isEmpty {
-            text += "\n\nThe owner has already said these are not snags. Don't raise them, or anything of the same kind:\n"
+            // Each is one element on one screen of this job, not a lesson: "or anything of the same kind"
+            // here once hid a real fault on five screens (`Snag --rulings --run --reminded` is the check).
+            text += "\n\nThe owner has already looked at these on this app and said they are not snags. Don't raise them again where you see the same element:\n"
             text += recent.map { "- \($0)" }.joined(separator: "\n")
+            text += "\nEach is about that one element only. A different element with a similar fault is still a snag, and so is a different fault on the same element."
         }
         return text
     }

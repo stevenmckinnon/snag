@@ -109,6 +109,21 @@ final class RulingTests: XCTestCase {
         XCTAssertEqual(summary.real, 0)
         XCTAssertEqual(summary.errored, 1)
     }
+
+    func testAJobsInspectionsAreRemindedOfItsOwnNewestDismissals() {
+        func ruling(_ title: String, job: String, _ verdict: Ruling.Verdict, at seconds: TimeInterval) -> Ruling {
+            Ruling(id: UUID(), image: "a.png", screen: nil, job: job, title: title, detail: "d", verdict: verdict,
+                   by: .owner, at: Date(timeIntervalSince1970: seconds))
+        }
+        var rulings = (1...20).map { ruling("Thing \($0)", job: "Dashbar", .notASnag, at: TimeInterval($0)) }.reversed() as [Ruling]
+        rulings.append(ruling("Real one", job: "Dashbar", .real, at: 50))
+        rulings.append(ruling("Other", job: "Bin Man", .notASnag, at: 5))
+        let reminders = Scorecard.reminders(from: rulings)
+        XCTAssertEqual(reminders["Dashbar"]?.count, Rubric.maxNotSnagsInPrompt)
+        XCTAssertEqual(reminders["Dashbar"]?.first, "Thing 6: d")
+        XCTAssertEqual(reminders["Dashbar"]?.last, "Thing 20: d")
+        XCTAssertEqual(reminders["Bin Man"], ["Other: d"])
+    }
 }
 
 private actor Counter {

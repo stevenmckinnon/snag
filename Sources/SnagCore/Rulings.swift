@@ -145,6 +145,18 @@ public extension Scorecard {
         public var taste: String
         public var summary: RulingSummary
         public var results: [ScreenResult]
+        /// True when each inspection was reminded of its job's dismissals, as a real one is.
+        public var reminded: Bool?
+    }
+
+    /// What an inspection of each job would be reminded of, going by the rulings: the job's most
+    /// recent dismissals, in the words the "not a snag" list keeps them in.
+    static func reminders(from rulings: [Ruling]) -> [String: [String]] {
+        var byJob: [String: [String]] = [:]
+        for ruling in rulings.filter({ $0.verdict == .notASnag }).sorted(by: { $0.at < $1.at }) {
+            byJob[ruling.job, default: []].append(ruling.said)
+        }
+        return byJob.mapValues { Array($0.suffix(Rubric.maxNotSnagsInPrompt)) }
     }
 
     /// One inspection per screen, then one judge call per ruling on it. Screens come back in order.
@@ -219,20 +231,28 @@ public extension Scorecard {
         (Set(rulings.map(\.image)).count, rulings.count)
     }
 
-    /// The real thing. No "not a snag" list goes in: the point is whether the rules alone get it right.
+    /// The real thing. Without `reminded`, no "not a snag" list goes in: the point is whether the rules
+    /// alone get it right. With it, each screen's inspection is reminded of its job's dismissals as a
+    /// real inspection is, which shows what the reminder does. The dismissals are the very ones being
+    /// marked, so that says nothing about screens he hasn't seen.
     static func run(rulings: [Ruling], screens: URL, taste: String = Rubric.defaultTaste, model: String? = nil,
+                    reminded: Bool = false,
                     progress: @escaping @Sendable (ScreenResult) -> Void = { _ in }) async -> RulingRun {
-        let rubric = Rubric(taste: taste, notSnags: [])
+        let reminders = reminded ? Scorecard.reminders(from: rulings) : [:]
+        let jobs = Dictionary(rulings.map { ($0.image, $0.job) }, uniquingKeysWith: { first, _ in first })
         let started = Date()
         let results = await score(
             rulings: rulings, screens: screens,
             inspect: { path in
-                try await ClaudeCLI.inspect(imagePath: path, rubric: rubric, model: model, job: "Scorecard")
+                let job = jobs[URL(fileURLWithPath: path).lastPathComponent] ?? ""
+                let rubric = Rubric(taste: taste, notSnags: reminders[job] ?? [])
+                return try await ClaudeCLI.inspect(imagePath: path, rubric: rubric, model: model, job: "Scorecard")
                     .snags.map { Found(title: $0.title, detail: $0.detail, severity: $0.severity) }
             },
             judge: { said, snags in try await askJudge(said: said, snags: snags) },
             progress: progress)
-        return RulingRun(startedAt: started, taste: taste, summary: summariseRulings(results), results: results)
+        return RulingRun(startedAt: started, taste: taste, summary: summariseRulings(results), results: results,
+                         reminded: reminded)
     }
 
     static func markdown(for run: RulingRun) -> String {
@@ -240,7 +260,7 @@ public extension Scorecard {
         var lines = [
             "# Snag scorecard: your rulings",
             "",
-            "Run \(stamp(run.startedAt, "yyyy-MM-dd HH:mm")) on \(s.screens) \(s.screens == 1 ? "screen" : "screens").",
+            "Run \(stamp(run.startedAt, "yyyy-MM-dd HH:mm")) on \(s.screens) \(s.screens == 1 ? "screen" : "screens")\(run.reminded == true ? ", each reminded of its job's dismissals" : ", with no reminder of what was dismissed").",
             "",
             "- Real faults still raised: **\(s.realRaised) of \(s.real)** (he raised these before, so a drop means a change lost something)",
             "- Faults you wrote in, now raised: **\(s.missedRaised) of \(s.missed)**",

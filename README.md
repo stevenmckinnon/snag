@@ -81,6 +81,7 @@ change to his rules or model:
 Snag --rulings                 # what's kept and what a run would cost (free)
 Snag --rulings --run           # one inspection a screen, one judge call a ruling
 Snag --rulings --run --taste new-rules.md --model sonnet
+Snag --rulings --run --reminded   # each inspection reminded of its job's dismissals, as a real one is
 ```
 
 A run reports three numbers: real faults still raised (a drop means the change lost something), faults
