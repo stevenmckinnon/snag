@@ -16,7 +16,7 @@ cask "snag" do
 
   # Sparkle updates it in place.
   auto_updates true
-  depends_on macos: ">= :sonoma"
+  depends_on macos: :sonoma
 
   app "Snag.app"
 
