@@ -62,6 +62,24 @@ it, the plus to start a new one, and the dots on a job (or a right-click) to ren
 project folder or delete it. A job's project folder is told to
 your agent, and is where Terminal opens if you hand over that way.
 
+## Marking him against your decisions
+
+Every decision you make is kept with a copy of its screenshot: **Fixed** (or a look again that sees it
+gone) is a real fault, **Not a snag** is a false one, and **He missed one…** under the screen's name
+records a fault he didn't raise. Settings › General shows how many are kept. They are the test for any
+change to his rules or model:
+
+```
+Snag --rulings                 # what's kept and what a run would cost (free)
+Snag --rulings --run           # one inspection a screen, one judge call a ruling
+Snag --rulings --run --taste new-rules.md --model sonnet
+```
+
+A run reports three numbers: real faults still raised (a drop means the change lost something), faults
+you wrote in that are now raised (a rise means it found something), and dismissed things raised again
+(lower is better). Only "He missed one" can show a change finding more, since the rest are things he
+already raised.
+
 ## Agents
 
 Snag is also an MCP server, so a coding agent can work from it wherever you use one. Connect it once from

@@ -18,6 +18,8 @@ enum Launcher {
         if DevRecheck.runIfAsked(CommandLine.arguments) { return }
         // `Snag --scorecard cases.json` measures the inspector against faults the owner reported.
         if DevScorecard.runIfAsked(CommandLine.arguments) { return }
+        // `Snag --rulings [--run]` marks the inspector against what the owner has decided in the app.
+        if DevScorecard.runRulingsIfAsked(CommandLine.arguments) { return }
         // `Snag --web <url>` captures a web page at phone, tablet and desktop sizes.
         if DevWeb.runIfAsked(CommandLine.arguments) { return }
         // `Snag --windows`, `--watch <id>`, `--perch-render out.png`: follow-me, from the terminal.

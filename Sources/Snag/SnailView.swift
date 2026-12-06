@@ -108,6 +108,7 @@ enum SnailLines {
     static func handedOver(_ project: String) -> String {
         "Opened Claude Code in \(project) with the job sheet."
     }
+    static let missedNoted = "Fair. That's one I'll be marked on."
     static let noted = "Noted. Won't mention that sort of thing again."
     static let promptCopied = "Prompt's on your clipboard. Paste it where your agent is."
 

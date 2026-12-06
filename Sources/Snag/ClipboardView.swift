@@ -55,14 +55,20 @@ struct ClipboardView: View {
                     .foregroundStyle(Theme.ink)
                     .lineLimit(2)
                     .truncationMode(.middle)
-                if let room = model.room, !room.openSnags.isEmpty {
-                    let busy = model.rechecking.contains(room.id)
-                    Button(busy ? "Looking again…" : "Look again") { model.recheck(room.id) }
-                        .buttonStyle(PaperButtonStyle(prominent: false, small: true))
-                        .disabled(busy || room.state != .done)
-                        .keyboardShortcut("r", modifiers: .command)
-                        .help("After a fix: he looks at this screen again and ticks off what's gone (⌘R)")
-                        .padding(.top, 4)
+                if let room = model.room, room.state == .done, !SampleScreen.isSample(room) {
+                    HStack(spacing: 6) {
+                        if !room.openSnags.isEmpty {
+                            let busy = model.rechecking.contains(room.id)
+                            Button(busy ? "Looking again…" : "Look again") { model.recheck(room.id) }
+                                .disabled(busy)
+                                .keyboardShortcut("r", modifiers: .command)
+                                .help("After a fix: he looks at this screen again and ticks off what's gone (⌘R)")
+                        }
+                        Button("He missed one…") { model.reportMissed() }
+                            .help("Tell him about a fault on this screen he didn't raise. It's kept to mark him against when his rules change.")
+                    }
+                    .buttonStyle(PaperButtonStyle(prominent: false, small: true))
+                    .padding(.top, 4)
                 }
             }
             Spacer()

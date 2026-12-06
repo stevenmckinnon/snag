@@ -36,6 +36,8 @@ final class AppModel: ObservableObject {
 
     let notSnags: NotSnagStore
     let taste: TasteStore
+    /// Every decision the owner makes about a snag, kept to mark the inspector against later.
+    let rulings: RulingStore
     private let store: JobStore
     /// The job the watched window's screens go on, even if the owner opens another meanwhile.
     private var watchJob: Job.ID?
@@ -54,6 +56,7 @@ final class AppModel: ObservableObject {
         self.store = store
         self.taste = taste
         // The inbox sits beside the jobs it is about, so a test launch never reads the owner's.
+        self.rulings = RulingStore(folder: store.file.deletingLastPathComponent().appendingPathComponent("rulings", isDirectory: true))
         self.inbox = ClaimInbox(folder: store.file.deletingLastPathComponent().appendingPathComponent("inbox", isDirectory: true))
         if restore {
             let saved = store.restore()
@@ -70,7 +73,10 @@ final class AppModel: ObservableObject {
         if ClaudeCLI.locate() == nil {
             problem = ClaudeCLI.Failure.notInstalled.localizedDescription
         }
-        if restore { watchInbox() }
+        if restore {
+            keepEarlierRulings()
+            watchInbox()
+        }
         // Closing the window while he's watching leaves him on his perch; otherwise it quits Snag.
         if restore { AppDelegate.isWatching = { [weak self] in self?.watcher.window != nil } }
         checkSignIn()
@@ -519,6 +525,36 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The first time rulings are kept: take in what was already decided on the screens still here, so
+    /// the scorecard doesn't start from nothing. Who ticked a snag off wasn't recorded then.
+    private func keepEarlierRulings() {
+        guard !FileManager.default.fileExists(atPath: rulings.file.path) else { return }
+        for job in book.jobs {
+            for room in job.round.rooms where !SampleScreen.isSample(room) {
+                for snag in room.snags where snag.status != .open {
+                    try? rulings.record(snag, on: room, job: job.displayName, verdict: snag.status == .fixed ? .real : .notASnag, by: .owner)
+                }
+            }
+        }
+    }
+
+    /// The owner saw a fault on the selected screen that he didn't raise. Kept for the scorecard, where
+    /// it is the only kind of case that can show a change finding more.
+    func reportMissed() {
+        clearMessages()
+        guard let room, !SampleScreen.isSample(room) else { return }
+        guard let words = Self.askForText(title: "What did he miss?",
+                                          detail: "Say what's wrong and where, as you'd tell someone. It's kept to mark him against later; it isn't added to this list.",
+                                          value: "", button: "Keep"),
+              !words.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        do {
+            try rulings.recordMissed(words, on: room, job: job.displayName)
+            says = SnailLines.missedNoted
+        } catch {
+            problem = "Couldn't keep that: \(error.localizedDescription)"
+        }
+    }
+
     // MARK: What an agent says it fixed
 
     private let inbox: ClaimInbox
@@ -558,6 +594,15 @@ final class AppModel: ObservableObject {
         round.rooms[r].snags[s].status = status
         // Reopened by the owner: whatever an agent said about it no longer stands.
         if status == .open { round.rooms[r].snags[s].claim = nil; round.rooms[r].snags[s].query = nil }
+        // Kept for the scorecard. A failure here loses a test case, not the owner's decision, so it stays quiet.
+        if !SampleScreen.isSample(round.rooms[r]) {
+            let snag = round.rooms[r].snags[s]
+            switch status {
+            case .fixed: try? rulings.record(snag, on: round.rooms[r], job: job.displayName, verdict: .real, by: .owner)
+            case .notASnag: try? rulings.record(snag, on: round.rooms[r], job: job.displayName, verdict: .notASnag, by: .owner)
+            case .open: rulings.forget(snagID)
+            }
+        }
         if status == .notASnag, SampleScreen.isSample(round.rooms[r]) {
             // Trying it out on his sample: don't teach him anything from it.
             says = SnailLines.sampleNoted
@@ -636,6 +681,12 @@ final class AppModel: ObservableObject {
                 }
                 var ticked = 0
                 book.updateRoom(roomID) { ticked = $0.apply(answer, asked: open.map(\.id)) }
+                // Gone after a fix: it was real enough for someone to change code for it.
+                if let after = book.room(roomID), !SampleScreen.isSample(after) {
+                    for snag in after.snags where snag.status == .fixed && open.contains(where: { $0.id == snag.id }) {
+                        try? rulings.record(snag, on: after, job: jobName.isEmpty ? "New job" : jobName, verdict: .real, by: .lookAgain)
+                    }
+                }
                 says = SnailLines.rechecked(fixed: ticked, left: book.room(roomID)?.openSnags.count ?? 0)
                 reflectWatched()
             } catch {

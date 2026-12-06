@@ -44,6 +44,12 @@ struct SettingsView: View {
             Text("Automatic watching pauses after this many new screens, and a big folder of screenshots goes on this many at a time, so nothing runs up usage while you're not looking.")
                 .font(.callout).foregroundStyle(.secondary)
 
+            LabeledContent("Rulings kept") {
+                Text(RulingStore.tally(model.rulings.load())).foregroundStyle(.secondary)
+            }
+            Text("Each Fixed, Not a snag and \"He missed one\" is kept with its screenshot, so a change to his rules or model can be marked against what you decided.")
+                .font(.callout).foregroundStyle(.secondary)
+
             LabeledContent("Project for \(model.job.displayName)") {
                 HStack {
                     Text(projectName)
