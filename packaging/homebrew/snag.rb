@@ -1,8 +1,8 @@
 # Homebrew cask for Snag. scripts/release.sh keeps version and sha256 current; scripts/publish-cask.sh
 # publishes it (without this comment) to stevenmckinnon/homebrew-tap as Casks/snag.rb.
 cask "snag" do
-  version "0.3.1"
-  sha256 "ae9e9d48a219af9b4899c611180ea79eabb3d8a29db3a2e0949ae53e84a81457"
+  version "0.3.2"
+  sha256 "706aa4c8dcbb32cf0eec8cc211b71e358b1b4568b80a756ab02c8c036a0eea05"
 
   url "https://github.com/stevenmckinnon/snag/releases/download/v#{version}/Snag-#{version}.dmg"
   name "Snag"

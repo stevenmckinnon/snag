@@ -3,6 +3,24 @@
     <channel>
         <title>Snag</title>
         <item>
+            <title>0.3.2</title>
+            <pubDate>Sun, 06 Dec 2026 23:04:06 GMT</pubDate>
+            <link>https://github.com/stevenmckinnon/snag/releases/tag/v0.3.2</link>
+            <sparkle:version>0.3.2</sparkle:version>
+            <sparkle:shortVersionString>0.3.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[Better manners with people I've only just met.
+
+- **If Claude Code isn't installed, or isn't signed in, I say so.** A card tells you what's missing and has the steps as buttons: copy the install line, open the guide, or open Terminal to sign in. I notice when it's sorted, and any screens you added meanwhile start by themselves.
+- **I tell you what I cost before I cost you anything.** Before your first inspection I say what one is in our own use (about 6 cents a screen) and wait for your go-ahead. I ask once. Your coding agent can't have me inspect until you've said yes.
+- **I find Claude Code in unusual places.** If it's not in the usual folders I ask your shell where it is.
+- **"Reopen Snag"** sits beside "Open Settings" when I'm waiting for Screen Recording, because macOS only lets me record once I've been reopened.
+
+If you've had screens inspected already, nothing changes for you.
+]]></description>
+            <enclosure url="https://github.com/stevenmckinnon/snag/releases/download/v0.3.2/Snag-0.3.2.dmg" length="7204028" type="application/octet-stream" sparkle:edSignature="IZ/logiKVMUSd8QetcZmPoudG5Pa2dhPKai5iwiPDAYqW2Gu8KwwETuVtdS9qJWnZ2OZ9tuFsAHeZgKBSFoTDg=="/>
+        </item>
+        <item>
             <title>0.3.1</title>
             <pubDate>Sun, 06 Dec 2026 22:48:28 GMT</pubDate>
             <link>https://github.com/stevenmckinnon/snag/releases/tag/v0.3.1</link>
