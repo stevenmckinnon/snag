@@ -29,9 +29,10 @@ Native macOS app, SwiftUI, SwiftPM, macOS 14+. No third-party dependencies.
   the owner saying so; the tests guard it. Snag never edits the owner's code. The hand-over is
   a prompt for the owner's own agent, which reaches Snag through its MCP server (`Snag --mcp`,
   `AgentServer.swift`): the server only reads `jobs.json`, and what an agent reports goes through the
-  inbox folder for the app to take in. Work an agent asks for (`inspect_page`, `look_again`) goes through the
-  requests folder the same way and is done by the running app (`AgentRequests.swift`, `serveInspect` and
-  `serveLookAgain` in `AppModel`), never by the server. Don't give the server a tool that writes anywhere else, or one that lets an agent dismiss a snag or add to the
+  inbox folder for the app to take in. Work an agent asks for (`inspect_page`, `inspect_simulator`, `look_again`) goes through the
+  requests folder the same way and is done by the running app (`AgentRequests.swift`, `serveInspect`,
+  `serveSimulator` and `serveLookAgain` in `AppModel`), never by the server. Snag only captures a simulator
+  (`simctl io screenshot`); it never launches, taps or navigates one, which is the agent's job. Don't give the server a tool that writes anywhere else, or one that lets an agent dismiss a snag or add to the
   "not a snag" list: an agent may only query, and the owner rules. Agent-requested inspections are paid calls
   nobody pressed a button for: keep them counted against the job's cap (`Job.agentScreens`), never show the
   owner a dialog for one, and never let a fresh inspection replace screens that have open snags.

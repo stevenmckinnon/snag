@@ -1,11 +1,12 @@
 import Foundation
+import ImageIO
 
-// Work an agent asks Snag to do: inspect a page, or look again after a fix. `Snag --mcp` can't do it
+// Work an agent asks Snag to do: inspect a page or a simulator's screen, or look again after a fix. `Snag --mcp` can't do it
 // itself (it only reads the saved jobs), so it leaves a request in a folder; the running app takes it
 // in, does the capturing and inspecting as it would for the owner, and writes back how it went.
 
 public struct AgentRequest: Codable, Equatable, Identifiable, Sendable {
-    public enum Kind: String, Codable, Sendable { case inspect, lookAgain }
+    public enum Kind: String, Codable, Sendable { case inspect, lookAgain, simulator }
 
     public var id: UUID
     public var kind: Kind
@@ -16,11 +17,16 @@ public struct AgentRequest: Codable, Equatable, Identifiable, Sendable {
     public var sizes: [String]?
     /// Where the job's site runs on this Mac, for a look again.
     public var address: String?
+    /// Which simulator to capture, by name or id, when more than one is running.
+    public var device: String?
+    /// One screen to look again at: a simulator's, which the agent has put back up.
+    public var screen: String?
     public var at: Date
 
     public init(id: UUID = UUID(), kind: Kind, url: String? = nil, job: String? = nil, sizes: [String]? = nil,
-                address: String? = nil, at: Date = Date()) {
-        self.id = id; self.kind = kind; self.url = url; self.job = job; self.sizes = sizes; self.address = address; self.at = at
+                address: String? = nil, device: String? = nil, screen: String? = nil, at: Date = Date()) {
+        self.id = id; self.kind = kind; self.url = url; self.job = job; self.sizes = sizes; self.address = address
+        self.device = device; self.screen = screen; self.at = at
     }
 }
 
@@ -146,6 +152,78 @@ public enum AgentWork {
         return .failure(Refusal("\(hostAndPort(url)) is a local address, so say which job these screens are for: pass job, with an existing job's name or a name for a new one (the site or project's name). Jobs: \(names(jobs))."))
     }
 
+    // MARK: Simulators
+
+    /// Which job a simulator's screens go on. A simulator shows anybody's app, so the agent has to say.
+    public static func simulatorTarget(named: String?, in book: JobBook) -> Result<Target, Refusal> {
+        let jobs = book.jobs.filter { !$0.isBlank }
+        guard let name = named?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else {
+            return .failure(Refusal("A simulator can show any app, so say which job these screens are for: pass job, with an existing job's name or a name for a new one (the app's name). Jobs: \(names(jobs))."))
+        }
+        if let found = match(name, in: jobs) { return .success(.job(found.id)) }
+        return .success(.new(name: name, source: nil))
+    }
+
+    static func names(_ devices: [SimulatorCapture.Device]) -> String {
+        devices.map { JobSheet.oneLine($0.name) }.joined(separator: ", ")
+    }
+
+    /// The simulators to capture: the one asked for, or the only one running. With several running
+    /// the agent has to say, so a screen nobody asked about isn't paid for.
+    public static func devices(_ wanted: String?, from booted: [SimulatorCapture.Device]) -> Result<[SimulatorCapture.Device], Refusal> {
+        guard !booted.isEmpty else { return .failure(Refusal(SimulatorCapture.Failure.nothingBooted.localizedDescription)) }
+        guard let wanted = wanted?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !wanted.isEmpty else {
+            if booted.count == 1 { return .success(booted) }
+            return .failure(Refusal("\(booted.count) simulators are running. Say which with device: \(names(booted))."))
+        }
+        if let exact = booted.first(where: { $0.udid.lowercased() == wanted }) { return .success([exact]) }
+        let named = booted.filter { $0.name.lowercased() == wanted }
+        if named.count == 1 { return .success(named) }
+        let close = booted.filter { $0.name.lowercased().contains(wanted) }
+        if named.isEmpty, close.count == 1 { return .success(close) }
+        return .failure(Refusal(named.count > 1 || close.count > 1
+            ? "More than one running simulator matches \"\(wanted)\". Give its id (UDID) as device."
+            : "No running simulator matches \"\(wanted)\". Running: \(names(booted))."))
+    }
+
+    /// Closer than this and two captures are the same screen: a ticking clock moves a capture under
+    /// 0.003, a new page 0.05 or more (see `ChangeDetector.Settings`).
+    public static let sameScreenDistance = 0.01
+
+    /// The screen already on the job that a new capture repeats, if any.
+    public static func repeated(_ shot: Fingerprint?, among rooms: [(room: Room, print: Fingerprint?)]) -> Room? {
+        guard let shot else { return nil }
+        return rooms.first { $0.print.map { shot.distance(to: $0) < sameScreenDistance } ?? false }?.room
+    }
+
+    public static func alreadyInspected(_ room: Room) -> String {
+        let open = room.openSnags.count
+        return "The simulator is showing a screen he has already inspected on this job (screen id \(AgentServer.short(room.id)), \(open) open \(open == 1 ? "snag" : "snags")). Nothing was inspected. Put a different screen up; or after a fix, call look_again with that screen id."
+    }
+
+    /// The simulator screen to look again at, and its job.
+    public static func screenToLookAgain(_ screen: String, in book: JobBook) -> Result<(job: Job, room: Room), Refusal> {
+        let wanted = screen.trimmingCharacters(in: CharacterSet(charactersIn: " []\"")).lowercased()
+        guard !wanted.isEmpty else { return .failure(Refusal("Give the screen's id, from get_snags.")) }
+        let found = book.jobs.flatMap { job in job.round.rooms.filter { $0.id.uuidString.lowercased().hasPrefix(wanted) }.map { (job, $0) } }
+        guard let (job, room) = found.first, found.count == 1 else {
+            return .failure(Refusal(found.isEmpty ? "No screen with the id \(wanted). Ids come from get_snags." : "More than one screen starts with \(wanted). Use the whole id."))
+        }
+        guard room.simulator != nil else {
+            return .failure(Refusal(room.webOrigin != nil
+                ? "That screen is a web page: call look_again without screen and he loads the job's pages afresh himself."
+                : "That screen is a screenshot the owner gave, which he can't take again himself. The owner looks again at it in Snag."))
+        }
+        guard room.state == .done, !room.openSnags.isEmpty else {
+            return .failure(Refusal("Nothing is open on that screen, so there is nothing to check."))
+        }
+        return .success((job, room))
+    }
+
+    public static func differentScreen(_ room: Room) -> String {
+        "The simulator isn't showing \"\(JobSheet.oneLine(room.screen ?? room.label))\" (screen id \(AgentServer.short(room.id))), so nothing was checked. Put that screen back up, in the same state as get_screenshot shows it, and call look_again with the screen id again."
+    }
+
     /// The job to look again at: the one named, or the only one with reported fixes.
     public static func jobToLookAgain(named: String?, in book: JobBook) -> Result<Job, Refusal> {
         let jobs = book.jobs.filter { !$0.isBlank }
@@ -183,7 +261,7 @@ public enum AgentWork {
     }
 
     /// What an inspection found, for the agent that asked.
-    public static func inspected(_ rooms: [Room], job: String, notes: [String]) -> String {
+    public static func inspected(_ rooms: [Room], job: String, notes: [String], simulator: Bool = false) -> String {
         let failed = rooms.filter { if case .failed = $0.state { return true } else { return false } }
         let open = rooms.reduce(0) { $0 + $1.openSnags.count }
         var lines = ["# Inspected: \(JobSheet.oneLine(job))", "",
@@ -193,7 +271,9 @@ public enum AgentWork {
         if !failed.isEmpty { lines += ["", "\(failed.count) \(failed.count == 1 ? "screen" : "screens") couldn't be inspected; the owner can retry them in Snag."] }
         if !notes.isEmpty { lines += [""] + notes.map { "Note: \(JobSheet.oneLine($0))" } }
         if open > 0 {
-            lines += ["", "Fix what is plainly a fault, mark_fixed each one, then call look_again to have him check your fixes. Use query_snag for anything the code shows is deliberate."]
+            lines += ["", simulator
+                ? "Fix what is plainly a fault and mark_fixed each one. Then, with the fixed app running, put this screen back up on the simulator and call look_again with its screen id to have him check. Use query_snag for anything the code shows is deliberate."
+                : "Fix what is plainly a fault, mark_fixed each one, then call look_again to have him check your fixes. Use query_snag for anything the code shows is deliberate."]
         }
         return lines.joined(separator: "\n")
     }
@@ -205,12 +285,27 @@ public enum AgentWork {
                      "\(gone.count) \(gone.count == 1 ? "snag is" : "snags are") gone and ticked off. \(left) \(left == 1 ? "is" : "are") still there."]
         if !gone.isEmpty { lines += ["", "## Gone"] + gone.map { "- [\(AgentServer.short($0.id))] \(JobSheet.oneLine($0.title))" } }
         if left > 0 {
-            lines += ["", "## Still there", "", "He looked at the page as it is now and these are still visible. Any you reported fixed are back on your list."]
+            lines += ["", "## Still there", "", "He looked at it as it is now and these are still visible. Any you reported fixed are back on your list."]
             for item in still where !item.snags.isEmpty { lines += AgentServer.lines(for: item.room, snags: item.snags) }
         }
         if unchecked > 0 { lines += ["", "\(unchecked) reported \(unchecked == 1 ? "fix" : "fixes") couldn't be checked and \(unchecked == 1 ? "waits" : "wait") for the owner."] }
         if !notes.isEmpty { lines += [""] + notes.map { "Note: \(JobSheet.oneLine($0))" } }
         if left > 0 { lines += ["", "Fix those, mark_fixed, and look_again once more. If one can't or shouldn't be fixed, query_snag it and stop."] }
         return lines.joined(separator: "\n")
+    }
+
+    /// Simulator screens with reported fixes that the agent has to put back up one at a time.
+    public static func simulatorScreens(_ rooms: [Room]) -> String {
+        let ids = rooms.map { "\(AgentServer.short($0.id)) (\(JobSheet.oneLine($0.screen ?? $0.label)))" }.joined(separator: ", ")
+        return "\(rooms.count) \(rooms.count == 1 ? "screen with a reported fix was" : "screens with reported fixes were") captured from a simulator. For each, put the screen back up on the simulator and call look_again with its screen id: \(ids)."
+    }
+}
+
+extension Fingerprint {
+    /// The fingerprint of an image file. Nil if it can't be read.
+    public init?(file: URL) {
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+        self.init(image: image)
     }
 }

@@ -644,7 +644,8 @@ final class AppModel: ObservableObject {
         }
         switch request.kind {
         case .inspect: return await serveInspect(request)
-        case .lookAgain: return await serveLookAgain(request)
+        case .lookAgain: return request.screen == nil ? await serveLookAgain(request) : await serveLookAgainAtSimulator(request)
+        case .simulator: return await serveSimulator(request)
         }
     }
 
@@ -740,6 +741,110 @@ final class AppModel: ObservableObject {
         return AgentStatus(.done, AgentWork.inspected(done, job: book.job(jobID)?.displayName ?? job.displayName, notes: notes))
     }
 
+    /// Capture what a running simulator is showing and inspect it. The agent drives the app; he looks.
+    private func serveSimulator(_ request: AgentRequest) async -> AgentStatus {
+        // A new job is only made once there is a screen to put on it.
+        let target: AgentWork.Target
+        switch AgentWork.simulatorTarget(named: request.job, in: book) {
+        case .failure(let refusal): return AgentStatus(.failed, refusal.message)
+        case .success(let found): target = found
+        }
+        if case .job(let id) = target, let job = book.job(id), agentScreensLeft(on: id) == 0 {
+            return AgentStatus(.failed, AgentWork.overLimit(Preferences.agentScreenLimit, job: job.displayName))
+        }
+
+        let wanted = request.device
+        let shots: [(device: SimulatorCapture.Device, file: URL)]
+        do {
+            shots = try await Task.detached {
+                switch AgentWork.devices(wanted, from: (try? SimulatorCapture.booted()) ?? []) {
+                case .failure(let refusal): throw refusal
+                case .success(let devices): return try SimulatorCapture.capture(devices)
+                }
+            }.value
+        } catch let refusal as AgentWork.Refusal {
+            return AgentStatus(.failed, refusal.message)
+        } catch {
+            return AgentStatus(.failed, error.localizedDescription)
+        }
+        // The same screen twice is a paid call that tells nobody anything, and two lists for one screen.
+        let existing: [Room] = { if case .job(let id) = target { return book.job(id)?.round.rooms ?? [] } else { return [] } }()
+        let known = await Task.detached { [rooms = existing] in
+            rooms.filter { $0.simulator != nil }.map { (room: $0, print: Fingerprint(file: URL(fileURLWithPath: $0.imagePath))) }
+        }.value
+        guard let shot = shots.first else { return AgentStatus(.failed, SimulatorCapture.Failure.noScreenshots.localizedDescription) }
+        if let repeated = AgentWork.repeated(Fingerprint(file: shot.file), among: known) {
+            shots.forEach { try? FileManager.default.removeItem(at: $0.file) }
+            return AgentStatus(.failed, AgentWork.alreadyInspected(repeated))
+        }
+
+        let jobID: Job.ID
+        switch target {
+        case .job(let id): jobID = id
+        case .new(let name, let source): jobID = book.ensureJob(source: source, name: name)
+        }
+        guard let job = book.job(jobID) else { return AgentStatus(.failed, "That job has gone.") }
+        says = SnailLines.agentAsked(shot.device.name)
+        requests.report(AgentStatus(.working, "Captured \(shot.device.name). Inspecting it."), for: request.id)
+        let room = Room(imagePath: shot.file.path, simulator: shot.device.name)
+        book.add([room], to: jobID)
+        book.noteAgentScreens(1, for: jobID)
+        if jobID == book.openID {
+            putSampleAway()
+            selectedRoom = room.id
+        }
+        inspect()
+        var waited = 0.0
+        while book.room(room.id).map({ $0.state == .waiting || $0.state == .inspecting }) ?? false, waited < 900 {
+            try? await Task.sleep(for: .seconds(0.5))
+            waited += 0.5
+        }
+        var notes: [String] = []
+        if agentScreensLeft(on: jobID) == 0 { notes.append("That uses up what the owner allows an agent to have inspected on this job. Another will be refused until they allow more in Snag.") }
+        return AgentStatus(.done, AgentWork.inspected(book.room(room.id).map { [$0] } ?? [], job: book.job(jobID)?.displayName ?? job.displayName,
+                                                      notes: notes, simulator: true))
+    }
+
+    /// Look again at one simulator screen, which the agent says is back up: capture the device afresh
+    /// and check the open snags on it. If something else is showing, nothing is decided.
+    private func serveLookAgainAtSimulator(_ request: AgentRequest) async -> AgentStatus {
+        let job: Job, room: Room
+        switch AgentWork.screenToLookAgain(request.screen ?? "", in: book) {
+        case .failure(let refusal): return AgentStatus(.failed, refusal.message)
+        case .success(let found): (job, room) = found
+        }
+        guard agentScreensLeft(on: job.id) > 0 else { return AgentStatus(.failed, AgentWork.overLimit(Preferences.agentScreenLimit, job: job.displayName)) }
+        guard !rechecking.contains(room.id) else { return AgentStatus(.failed, "He is looking again at that screen already.") }
+        let name = room.simulator ?? ""
+        let file = URL(fileURLWithPath: Recheck.capturePath(replacing: room.imagePath, stamp: Int(Date().timeIntervalSince1970)))
+        do {
+            try await Task.detached {
+                // The same device, so the screen is the same shape as the one he inspected.
+                switch AgentWork.devices(name, from: (try? SimulatorCapture.booted()) ?? []) {
+                case .failure(let refusal): throw refusal
+                case .success(let devices):
+                    guard let device = devices.first, SimulatorCapture.capture(device, to: file) else { throw SimulatorCapture.Failure.noScreenshots }
+                }
+            }.value
+        } catch let refusal as AgentWork.Refusal {
+            return AgentStatus(.failed, "That screen was captured from \(name). \(refusal.message)")
+        } catch {
+            return AgentStatus(.failed, error.localizedDescription)
+        }
+        requests.report(AgentStatus(.working, "Captured \(name). Looking again."), for: request.id)
+        let asked = Set(room.openSnags.map(\.id))
+        recheck(room.id, forAgent: true, shot: file)
+        await recheckTasks[room.id]?.value
+        book.noteAgentScreens(1, for: job.id)
+        if let problem { return AgentStatus(.failed, problem) }
+        guard let now = book.room(room.id) else { return AgentStatus(.failed, "That screen has gone.") }
+        // Nothing changed on it: he judged the simulator to be showing a different screen.
+        if now.imagePath == room.imagePath { return AgentStatus(.failed, AgentWork.differentScreen(room)) }
+        let gone = now.snags.filter { asked.contains($0.id) && $0.status == .fixed }
+        let still = now.openSnags.filter { asked.contains($0.id) }
+        return AgentStatus(.done, AgentWork.lookedAgain(job: job.displayName, gone: gone, still: [(now, still)], unchecked: 0, notes: []))
+    }
+
     private func serveLookAgain(_ request: AgentRequest) async -> AgentStatus {
         let job: Job
         switch AgentWork.jobToLookAgain(named: request.job, in: book) {
@@ -758,12 +863,14 @@ final class AppModel: ObservableObject {
         }
         let web = claimed.filter { $0.webOrigin != nil }
         var notes: [String] = []
-        if web.count < claimed.count {
-            let others = claimed.count - web.count
-            notes.append("\(others) \(others == 1 ? "screen with a reported fix is a screenshot" : "screens with reported fixes are screenshots") of an app, which he can't take again himself. The owner looks again at \(others == 1 ? "it" : "those") in Snag.")
+        let simulated = claimed.filter { $0.simulator != nil }
+        if !simulated.isEmpty { notes.append(AgentWork.simulatorScreens(simulated)) }
+        let others = claimed.count - web.count - simulated.count
+        if others > 0 {
+            notes.append("\(others) \(others == 1 ? "screen with a reported fix is a screenshot" : "screens with reported fixes are screenshots") the owner gave, which he can't take again himself. The owner looks again at \(others == 1 ? "it" : "those") in Snag.")
         }
         guard !web.isEmpty else {
-            return AgentStatus(.failed, "The screens with reported fixes on \"\(job.displayName)\" are screenshots of an app, not web pages, so he can't take them again himself. The owner looks again at those in Snag.")
+            return AgentStatus(.failed, notes.joined(separator: " "))
         }
         guard let local = book.job(job.id)?.localAddress, WebShot.address(from: local) != nil else {
             return AgentStatus(.failed, "Say where \"\(job.displayName)\" runs on this Mac: call look_again again with address, for example localhost:3000.")
@@ -836,7 +943,8 @@ final class AppModel: ObservableObject {
     /// take a new capture of it first; otherwise re-read the same file.
     /// `forAgent`: an agent asked, so the screen may be on a job that isn't open and the owner is
     /// never shown a dialog; the job's local address has to be known already.
-    func recheck(_ roomID: Room.ID, forAgent: Bool = false) {
+    /// `shot`: a capture just taken of the screen as it is now (a simulator's), to check against.
+    func recheck(_ roomID: Room.ID, forAgent: Bool = false, shot: URL? = nil) {
         guard let room = book.room(roomID), !rechecking.contains(roomID), room.state == .done else { return }
         let open = room.openSnags
         guard !open.isEmpty else { return }
@@ -845,14 +953,14 @@ final class AppModel: ObservableObject {
         let oldPath = room.imagePath
         let liveWindow = (roomID == currentWatched && !forAgent) ? watcher.window : nil
         // A web capture is taken again from where the owner's fix shows: their own machine.
-        let origin = liveWindow == nil ? room.webOrigin : nil
+        let origin = liveWindow == nil && shot == nil ? room.webOrigin : nil
         var webAddress: URL?
         if let origin {
             let local = forAgent ? book.jobID(forRoom: roomID).flatMap { book.job($0)?.localAddress } : localAddress(asking: true)
             guard let local, let address = origin.address(onLocal: local) else { return }
             webAddress = address
         }
-        if liveWindow == nil, origin == nil, !FileManager.default.fileExists(atPath: oldPath) {
+        if liveWindow == nil, origin == nil, shot == nil, !FileManager.default.fileExists(atPath: oldPath) {
             problem = "The screenshot for this screen isn't there any more, so he can't look again. Add a new screenshot of it."
             return
         }
@@ -861,14 +969,16 @@ final class AppModel: ObservableObject {
         let model = Preferences.model
         let jobName = book.jobName(forRoom: roomID)
         recheckTasks[roomID] = Task {
-            var fresh: URL?
+            var fresh: URL? = shot
             defer {
                 rechecking.remove(roomID)
                 recheckTasks[roomID] = nil
             }
             do {
-                var path = oldPath
-                if let liveWindow {
+                var path = shot?.path ?? oldPath
+                if shot != nil {
+                    // Captured already, by whoever asked.
+                } else if let liveWindow {
                     let image = try await WindowCapture.capture(windowID: liveWindow.id)
                     try Task.checkCancellation()
                     let file = URL(fileURLWithPath: Recheck.capturePath(replacing: oldPath, stamp: Int(Date().timeIntervalSince1970)))
@@ -1094,7 +1204,8 @@ final class AppModel: ObservableObject {
         guard Preferences.handOverInTerminal else {
             NSPasteboard.general.clearContents()
             let web = Preferences.agentsMayInspect && round.rooms.contains { $0.webOrigin != nil && !$0.openSnags.isEmpty }
-            NSPasteboard.general.setString(AgentServer.prompt(job: job.displayName, web: web), forType: .string)
+            let simulator = Preferences.agentsMayInspect && round.rooms.contains { $0.simulator != nil && !$0.openSnags.isEmpty }
+            NSPasteboard.general.setString(AgentServer.prompt(job: job.displayName, web: web, simulator: simulator), forType: .string)
             // Handing over is the owner asking for a round of work: the agent's allowance starts again.
             book.allowAgentScreens(for: book.openID)
             says = SnailLines.promptCopied

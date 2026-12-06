@@ -148,7 +148,9 @@ public struct AgentServer {
     For a website you can run the whole round yourself: inspect_page has him capture and inspect a page (give the \
     address the site runs at on this Mac while you work on it), and after mark_fixed, look_again has him load the \
     pages afresh and check your fixes. Repeat until look_again reports nothing still there, or what is left is \
-    queried. Every screen he inspects is a paid call on the owner's account, so don't inspect pages you weren't \
+    queried. For an app in a simulator, you drive and he looks: put a screen up on the running simulator, then \
+    inspect_simulator has him capture and inspect what it is showing (say which job). After mark_fixed, rebuild, \
+    put the same screen back up and call look_again with that screen's id. Every screen he inspects is a paid call on the owner's account, so don't inspect pages or screens you weren't \
     asked about or re-inspect without a change, and stop when Snag says the owner's limit is reached.
     """
 
@@ -287,24 +289,38 @@ public struct AgentServer {
             ],
         ],
         [
+            "name": "inspect_simulator",
+            "title": "Have a simulator's screen inspected",
+            "description": "Ask Snag to capture what a running iOS, iPadOS, tvOS, watchOS or visionOS simulator is showing right now and inspect it for visual faults. Returns the snags found, like get_snags. You put the screen up first (launch the app and navigate with your own tools); he only looks. One paid call on the owner's account per screen. A screen he has already inspected on the job is not inspected again. Takes up to a minute; if it is still going when this returns, call wait_for_snag.",
+            "inputSchema": [
+                "type": "object",
+                "properties": [
+                    "job": ["type": "string", "description": "The job these screens belong to: an existing job's name from list_jobs, or a name for a new one (the app's name)."],
+                    "device": ["type": "string", "description": "Which simulator, by name (\"iPhone 16 Pro\") or id, when more than one is running."],
+                ],
+                "required": ["job"],
+            ],
+        ],
+        [
             "name": "look_again",
             "title": "Have fixes checked",
-            "description": "After mark_fixed, ask Snag to load the job's pages afresh and look again at every screen with a fix you reported. What has gone is ticked off; what is still visible comes back on your list. One paid call per screen. Web pages only: screenshots of an app wait for the owner. Takes a minute or more; if it is still going when this returns, call wait_for_snag.",
+            "description": "After mark_fixed, ask Snag to look again at the screens with fixes you reported. What has gone is ticked off; what is still visible comes back on your list. One paid call per screen. For a website, leave screen out: he loads the job's pages afresh himself. For a screen captured from a simulator, rebuild and put that screen back up on the simulator first, then pass its screen id: he captures the simulator and checks that one screen. Screenshots the owner gave wait for the owner. Takes a minute or more; if it is still going when this returns, call wait_for_snag.",
             "inputSchema": [
                 "type": "object",
                 "properties": [
                     "job": ["type": "string", "description": "The job's name. May be left out when only one job has fixes reported."],
                     "address": ["type": "string", "description": "Where the site runs on this Mac, e.g. localhost:3000. Needed once per job; Snag remembers it."],
+                    "screen": ["type": "string", "description": "For a simulator screen: its screen id from get_snags, once the simulator is showing it again."],
                 ],
             ],
         ],
         [
             "name": "wait_for_snag",
             "title": "Wait for an inspection",
-            "description": "Carry on waiting for an inspect_page or look_again that was still going, and get its result.",
+            "description": "Carry on waiting for an inspect_page, inspect_simulator or look_again that was still going, and get its result.",
             "inputSchema": [
                 "type": "object",
-                "properties": ["request": ["type": "string", "description": "The request id that inspect_page or look_again gave."]],
+                "properties": ["request": ["type": "string", "description": "The request id that the call that was still going gave."]],
                 "required": ["request"],
             ],
             "annotations": ["readOnlyHint": true],
@@ -339,10 +355,18 @@ public struct AgentServer {
         case "look_again":
             let address = (arguments["address"] as? String)?.trimmingCharacters(in: .whitespaces)
             if let address, !address.isEmpty, let problem = WebShot.addressProblem(address) { return .problem(problem) }
-            return ask(AgentRequest(kind: .lookAgain, job: arguments["job"] as? String, address: (address ?? "").isEmpty ? nil : address))
+            let screen = (arguments["screen"] as? String)?.trimmingCharacters(in: .whitespaces)
+            return ask(AgentRequest(kind: .lookAgain, job: arguments["job"] as? String, address: (address ?? "").isEmpty ? nil : address,
+                                    screen: (screen ?? "").isEmpty ? nil : screen))
+        case "inspect_simulator":
+            guard let job = (arguments["job"] as? String)?.trimmingCharacters(in: .whitespaces), !job.isEmpty else {
+                return .problem("Say which job these screens are for: an existing job's name from list_jobs, or a name for a new one (the app's name).")
+            }
+            let device = (arguments["device"] as? String)?.trimmingCharacters(in: .whitespaces)
+            return ask(AgentRequest(kind: .simulator, job: job, device: (device ?? "").isEmpty ? nil : device))
         case "wait_for_snag":
             let text = (arguments["request"] as? String ?? "").trimmingCharacters(in: CharacterSet(charactersIn: " []\""))
-            guard let id = UUID(uuidString: text) else { return .problem("Give the request id that inspect_page or look_again gave.") }
+            guard let id = UUID(uuidString: text) else { return .problem("Give the request id that the call that was still going gave.") }
             return wait(for: id, fresh: false)
         default: return nil
         }
@@ -559,10 +583,13 @@ public struct AgentServer {
 
     /// The prompt the owner pastes where their agent is. For a site, it has the agent check its own
     /// fixes, so the owner isn't the one carrying snags back and forth.
-    public static func prompt(job: String, web: Bool = false) -> String {
+    public static func prompt(job: String, web: Bool = false, simulator: Bool = false) -> String {
         var text = "Fix the open snags on the \"\(JobSheet.oneLine(job))\" job in Snag. Use the snag MCP server: get_snags for the list, get_screenshot to look at each screen before changing anything, then mark_fixed with the ids of the ones you fixed and a note of what you changed. If the code shows one is deliberate or shouldn't be changed, use query_snag with your reason instead of fixing or skipping it."
         if web {
             text += " When you've marked your fixes, call look_again (give the address the site runs at on this Mac the first time) so he checks them, and keep going until nothing you fixed is still there."
+        }
+        if simulator {
+            text += " For a screen he captured from a simulator: rebuild, put that screen back up on the simulator and call look_again with its screen id, so he checks your fixes there too."
         }
         return text
     }

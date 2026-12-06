@@ -98,9 +98,9 @@ struct SettingsView: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section("Working by itself") {
-                Toggle("Let an agent have him inspect pages and check its fixes", isOn: $agentsMayInspect)
+                Toggle("Let an agent have him inspect screens and check its fixes", isOn: $agentsMayInspect)
                 Text(agentsMayInspect
-                     ? "A connected agent can ask him to capture and inspect a web page, and to look again after it has fixed something, so a round runs without you carrying snags back and forth. You still rule on what's left. Each screen is a Claude Code call on your account."
+                     ? "A connected agent can ask him to capture and inspect a web page, or what a running simulator is showing, and to look again after it has fixed something, so a round runs without you carrying snags back and forth. You still rule on what's left. Each screen is a Claude Code call on your account."
                      : "An agent can read snags and report fixes. Capturing, inspecting and looking again stay with you.")
                     .font(.callout).foregroundStyle(.secondary)
                 Stepper("At most \(agentScreenLimit) screens a job before you're asked", value: $agentScreenLimit, in: 5...200, step: 5)

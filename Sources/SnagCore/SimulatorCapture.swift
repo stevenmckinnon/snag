@@ -34,25 +34,48 @@ public enum SimulatorCapture {
             .sorted { $0.name < $1.name }
     }
 
-    public static func captureBooted(into folder: URL = AppFolders.captures) throws -> [URL] {
+    /// The simulators that are running.
+    public static func booted() throws -> [Device] {
         guard let listing = try? run(["simctl", "list", "devices", "booted", "-j"]) else { throw Failure.noXcode }
         let devices = parseBooted(listing)
         guard !devices.isEmpty else { throw Failure.nothingBooted }
+        return devices
+    }
 
+    /// A new folder for one round of captures, named by the time.
+    public static func newFolder(in folder: URL = AppFolders.captures) throws -> URL {
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
-        let target = folder.appendingPathComponent(stamp, isDirectory: true)
+        var target = folder.appendingPathComponent(stamp, isDirectory: true)
+        var number = 1
+        while FileManager.default.fileExists(atPath: target.path) {
+            number += 1
+            target = folder.appendingPathComponent("\(stamp) \(number)", isDirectory: true)
+        }
         try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        return target
+    }
 
-        var shots: [URL] = []
+    /// One simulator's screen, as it is now, written to `file`. False if it gave nothing.
+    public static func capture(_ device: Device, to file: URL) -> Bool {
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        return (try? run(["simctl", "io", device.udid, "screenshot", file.path])) != nil
+            && FileManager.default.fileExists(atPath: file.path)
+    }
+
+    /// Those of `devices` that gave a screenshot, each with its file, in a new folder.
+    public static func capture(_ devices: [Device], into folder: URL = AppFolders.captures) throws -> [(device: Device, file: URL)] {
+        let target = try newFolder(in: folder)
+        var shots: [(device: Device, file: URL)] = []
         for (device, name) in zip(devices, fileNames(for: devices)) {
             let file = target.appendingPathComponent(name)
-            if (try? run(["simctl", "io", device.udid, "screenshot", file.path])) != nil,
-               FileManager.default.fileExists(atPath: file.path) {
-                shots.append(file)
-            }
+            if capture(device, to: file) { shots.append((device, file)) }
         }
         guard !shots.isEmpty else { throw Failure.noScreenshots }
         return shots
+    }
+
+    public static func captureBooted(into folder: URL = AppFolders.captures) throws -> [URL] {
+        try capture(booted(), into: folder).map(\.file)
     }
 
     /// One file name per device: no slashes or colons, and two simulators with the same name (on

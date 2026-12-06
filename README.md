@@ -116,14 +116,24 @@ For a website, an agent can run a whole round without you carrying anything back
   there. A page that already has open snags is not inspected again, so an agent can't lose them that way.
 - `look_again`: after `mark_fixed`, he loads the job's pages afresh from its local address and checks every
   reported fix. What's gone is ticked off; what's still there goes back on the agent's list.
-- `wait_for_snag`: carries on waiting for either of those when it takes longer than one call.
+- `wait_for_snag`: carries on waiting for any of these when it takes longer than one call.
+
+For an app in a simulator the agent drives and he looks:
+
+- `inspect_simulator`: he captures what a running simulator is showing and inspects it. The agent puts
+  the screen up first with its own tools and says which job it is for (a simulator can show any app).
+  With several simulators running it has to say which. A screen he has already inspected on the job is
+  refused, so the same screen isn't paid for twice.
+- `look_again` with a screen id: after a fix, the agent rebuilds, puts that screen back up and passes its
+  id. He captures the simulator afresh and checks that one screen. If something else is showing, nothing
+  is decided and the agent is told to put the screen back.
 
 So "snag localhost:3000 and fix what's wrong" in your agent is enough: it inspects, fixes, checks, and
 repeats. You open Snag afterwards to rule on what's left. Each screen is a paid Claude Code call you
 didn't press a button for, so there is a cap: 40 screens a job (Settings › Agents), after which he refuses
 the agent until you press "Allow more" on the job's snag list. Handing a job over starts the count again.
-Settings › Agents can turn this off altogether. Screenshots of an app can't be taken again by him, so
-those still wait for you.
+Settings › Agents can turn this off altogether. Screenshots you gave him yourself can't be taken again by
+him, so those still wait for you.
 
 The server only reads your jobs. What an agent reports goes in an inbox folder, and what it asks him to
 do goes in a requests folder; the app takes both in. Reports work whether or not Snag is open; a request
