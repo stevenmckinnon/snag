@@ -130,6 +130,8 @@ What counts as a snag is in Settings › What's a snag (the built-in list is `Ru
 swift test                 # the logic
 swift run Snag             # run from source
 scripts/build-app.sh       # build/Snag.app, with its icon, signed with your Developer ID if you have one
+scripts/install.sh         # builds it, puts it in /Applications and points Claude Code's snag entry there
+scripts/release.sh         # dist/Snag-<version>.dmg: signed, notarised by Apple and stapled
 ```
 
 A test launch that leaves your own walk-round, lists, sign-ins and settings alone: point

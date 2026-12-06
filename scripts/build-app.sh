@@ -51,7 +51,8 @@ PLIST
 
 IDENTITY="${SNAG_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)}"
 if [ -n "$IDENTITY" ]; then
-  codesign --force --sign "$IDENTITY" "$APP" >/dev/null 2>&1 && echo "Signed with: $IDENTITY"
+  # Hardened runtime and a timestamp: Apple won't notarise a build without them (scripts/release.sh).
+  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP" >/dev/null 2>&1 && echo "Signed with: $IDENTITY"
 else
   codesign --force --sign - "$APP" >/dev/null 2>&1 && echo "Signed ad hoc (no Developer ID found)"
 fi
