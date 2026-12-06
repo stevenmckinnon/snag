@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Snag: a second pair of eyes for the screens your agent builds</title>
+  <meta name="description" content="Snag is a free Mac app. A snail in a site hat looks at your app's screens, stickers every visual fault, writes the snag list and checks your coding agent's fixes.">
+  <meta name="theme-color" content="#0d1c38">
+  <link rel="canonical" href="https://thesnag.app/">
+  <meta property="og:title" content="Snag: it builds, tests pass, it still looks wrong">
+  <meta property="og:description" content="A snail in a site hat who inspects your app's screens and writes the snag list. Free, open source, for Mac.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://thesnag.app/">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the page</a>
+
+  <header class="top">
+    <a class="brand" href="/" aria-label="Snag, home"><span class="brand-dot" aria-hidden="true">1</span>Snag</a>
+    <nav aria-label="On this page">
+      <a href="#finds">What he finds</a>
+      <a href="#agents">With your agent</a>
+      <a href="#terms">Cost and privacy</a>
+      <a href="https://github.com/stevenmckinnon/snag">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <!-- The hero is the demonstration: this part of the page is inspected, stickered and fixed. -->
+    <section class="hero" id="round" data-state="fixed" aria-labelledby="hero-title">
+      <div class="perch" aria-hidden="false">
+        <div class="walker">
+          <span class="snail" data-snail aria-hidden="true"></span>
+          <p class="bubble" role="status" aria-live="polite"><span data-says>Morning. Show me round and I'll tell you what I'd send back.</span></p>
+        </div>
+      </div>
+
+      <div class="sheet">
+        <div class="frame" data-frame>
+          <span class="tick tl" aria-hidden="true"></span><span class="tick tr" aria-hidden="true"></span>
+          <span class="tick bl" aria-hidden="true"></span><span class="tick br" aria-hidden="true"></span>
+          <span class="debug" data-fault="4" aria-hidden="true">hero-v2-final</span>
+
+          <h1 id="hero-title">It builds.<br>Tests pass.<br>It still looks wrong.</h1>
+          <p class="lede" data-fault="1">Snag is a Mac app with a snail in a site hat. Show him a screen and he puts a sticker on every visual fault he'd send back, writes the snag list, and checks your agent's fixes.</p>
+
+          <div class="actions">
+            <a class="btn primary" data-fault="2" href="https://github.com/stevenmckinnon/snag/releases/latest"><span>Download for Mac</span></a>
+            <a class="btn" href="https://github.com/stevenmckinnon/snag">Read the source</a>
+          </div>
+
+          <ul class="chips" aria-label="At a glance">
+            <li>Free and open source</li>
+            <li data-fault="3">macOS 14 or later</li>
+            <li>Needs Claude Code</li>
+          </ul>
+
+          <div class="scan" aria-hidden="true"></div>
+          <div class="marks" data-marks aria-hidden="true"></div>
+          <p class="agentline" data-agentline aria-hidden="true"></p>
+        </div>
+
+        <aside class="clipboard" aria-label="Snag list for this page">
+          <span class="clip" aria-hidden="true"></span>
+          <header>
+            <p class="form-label">Snag list</p>
+            <p class="job">thesnag.app, home page</p>
+          </header>
+          <ol class="snags" data-list></ol>
+          <p class="clean" data-clean>Nothing open on this one.</p>
+          <footer data-footer></footer>
+          <span class="stamp" data-stamp aria-hidden="true">Signed off</span>
+        </aside>
+      </div>
+
+      <p class="disclosure">A demonstration, run on this page's own heading. In the app he looks at screenshots of your screens, and it's your own coding agent that does the fixing.</p>
+    </section>
+
+    <section class="band" id="finds" aria-labelledby="finds-title">
+      <div class="intro">
+        <h2 id="finds-title">The things you'd spot in a second and your agent never does.</h2>
+        <p>He isn't a linter and he doesn't read your code. He looks at the finished screen, the way the person who owns it would, and sends back what is visibly off. Press a specimen to see it put right.</p>
+      </div>
+
+      <div class="specimens">
+        <button class="specimen" type="button" aria-pressed="false" data-spec="margins">
+          <span class="shot s-margins" aria-hidden="true">
+            <b>Your plants</b><i>3 need water today</i>
+            <span class="row3"><span></span><span></span><span></span></span>
+            <span class="dot minor">1</span>
+          </span>
+          <span class="cap"><strong>Title and subtitle on two margins</strong>The title starts at the page margin; the line under it is indented further.</span>
+        </button>
+
+        <button class="specimen" type="button" aria-pressed="false" data-spec="red">
+          <span class="shot s-red" aria-hidden="true">
+            <span class="line w70"></span><span class="line w50"></span>
+            <span class="cta">Water all</span>
+            <span class="dot major">1</span>
+          </span>
+          <span class="cap"><strong>Red button for an everyday action</strong>"Water all" is red, which reads as delete or danger. Nothing here is destructive.</span>
+        </button>
+
+        <button class="specimen" type="button" aria-pressed="false" data-spec="tall">
+          <span class="shot s-tall" aria-hidden="true">
+            <span class="cards"><span></span><span></span><span></span></span>
+            <span class="dot minor">1</span>
+          </span>
+          <span class="cap"><strong>Third card taller than its row</strong>Fern is taller than Monstera and Basil, so the row has a ragged bottom edge.</span>
+        </button>
+
+        <button class="specimen" type="button" aria-pressed="false" data-spec="clip">
+          <span class="shot s-clip" aria-hidden="true">
+            <span class="tabs"><span>Today</span><span>Schedule</span><span class="cut">Fertilising</span></span>
+            <span class="line w80"></span><span class="line w60"></span>
+            <span class="dot major">1</span>
+          </span>
+          <span class="cap"><strong>Tab label cut off mid-word</strong>The last tab runs out of room and loses the end of its label.</span>
+        </button>
+
+        <button class="specimen" type="button" aria-pressed="false" data-spec="gap">
+          <span class="shot s-gap" aria-hidden="true">
+            <span class="rows"><span></span><span></span><span></span></span>
+            <span class="dot minor">1</span>
+          </span>
+          <span class="cap"><strong>Uneven gap before the last row</strong>The first two rows sit close together; the third has more than twice the gap above it.</span>
+        </button>
+
+        <button class="specimen" type="button" aria-pressed="false" data-spec="radius">
+          <span class="shot s-radius" aria-hidden="true">
+            <span class="photo"><span></span></span>
+            <span class="dot minor">1</span>
+          </span>
+          <span class="cap"><strong>Photo corners don't match its card</strong>The card is rounded and the picture inside it is square, so its corners poke into the card's.</span>
+        </button>
+      </div>
+    </section>
+
+    <section class="band split" id="agents" aria-labelledby="agents-title">
+      <div class="intro">
+        <h2 id="agents-title">Say it once. They go round until it's right.</h2>
+        <p>Snag is also a tool your coding agent can call. Tell the agent to snag the page it has just built, and the two of them do the rounds without you carrying screenshots back and forth.</p>
+        <ol class="steps">
+          <li><strong>He inspects.</strong> Your agent gives him an address or puts a screen up in the simulator. He captures it and lists the snags.</li>
+          <li><strong>It fixes.</strong> The agent sees each fault on the screenshot before it touches a line, and reports what it changed.</li>
+          <li><strong>He looks again.</strong> A fresh capture. What's gone is ticked off; what's still there goes back on the agent's list.</li>
+          <li><strong>You rule.</strong> An agent can question a snag, with its reason. Only you can strike one off.</li>
+        </ol>
+        <div class="command">
+          <p>Connect Claude Code once, for every project on your Mac:</p>
+          <div class="copyline">
+            <code data-copy-source>claude mcp add --scope user snag -- /Applications/Snag.app/Contents/MacOS/Snag --mcp</code>
+            <button type="button" data-copy>Copy</button>
+          </div>
+          <p class="quiet">Other agents with MCP settings get a config block from Settings, Agents.</p>
+        </div>
+      </div>
+
+      <figure class="terminal" aria-label="An agent working through a round with Snag">
+        <figcaption>your agent, in your project</figcaption>
+        <pre><span class="you">&gt; snag localhost:3000 and fix what's wrong</span>
+
+<span class="tool">snag  inspect_page</span>  localhost:3000, phone and desktop
+      2 screens inspected. 5 snags open.
+
+<span class="tool">snag  get_screenshot</span>  Home, phone
+<span class="edit">edit  src/components/PlantRow.tsx</span>
+<span class="tool">snag  mark_fixed</span>  #2  Gave the card row one height
+<span class="edit">edit  src/components/Header.tsx</span>
+<span class="tool">snag  mark_fixed</span>  #1  One left margin for title and subtitle
+<span class="tool">snag  query_snag</span>  #4  Sample figures in the mockup, not a fault
+
+<span class="tool">snag  look_again</span>
+      4 gone. 1 queried, waiting for the owner.</pre>
+      </figure>
+    </section>
+
+    <section class="band" id="ways" aria-labelledby="ways-title">
+      <div class="intro">
+        <h2 id="ways-title">Show him round however the screen gets made.</h2>
+      </div>
+      <div class="ways">
+        <article>
+          <div class="way-art art-window" aria-hidden="true">
+            <span class="snail small" data-snail></span><span class="count">3</span>
+            <span class="win"><i></i><i></i><i></i></span>
+          </div>
+          <h3>He sits on a window</h3>
+          <p>Pick a simulator, a Mac app or a browser window. He perches on its top edge and looks when you click him. His badge shows the count, or a tick when the screen is clean.</p>
+        </article>
+        <article>
+          <div class="way-art art-sizes" aria-hidden="true"><span></span><span></span><span></span></div>
+          <h3>He loads a web page</h3>
+          <p>Phone, tablet and desktop, light or dark, the whole page top to bottom, one page or the sitemap. Sign in to a site first and he sees what your users see.</p>
+        </article>
+        <article>
+          <div class="way-art art-shots" aria-hidden="true"><span></span><span></span><span></span></div>
+          <h3>You hand him screenshots</h3>
+          <p>Drop files or a folder on the window, or have him take one of every running simulator. A cap on screens means nothing runs up usage while you're not looking.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="band split rules" aria-labelledby="rules-title">
+      <div class="intro">
+        <h2 id="rules-title">He only sees the screen. You know what you meant.</h2>
+        <p>So the last word is always yours, and he remembers it.</p>
+        <dl class="verdicts">
+          <div><dt>Fixed</dt><dd>Ticks it off. Or let him look again and agree.</dd></div>
+          <div><dt>Not a snag</dt><dd>Dismissed, and he won't raise it on that job again.</dd></div>
+          <div><dt>He missed one</dt><dd>Write in a fault he didn't raise. Every ruling is kept with its screenshot, so a change to his rules can be marked against what you decided.</dd></div>
+        </dl>
+      </div>
+      <figure class="paper house" aria-label="House rules for one job">
+        <span class="clip" aria-hidden="true"></span>
+        <p class="form-label">House rules</p>
+        <p class="job">Marquee</p>
+        <p class="lined">The hero heading overlaps the photo on purpose.</p>
+        <p class="lined">Figures inside the product mockup are sample data.</p>
+        <p class="lined">Cards and buttons share one corner radius.</p>
+        <figcaption>Say what's deliberate on a job, one line each. He's told on every inspection of that job, and your agent sees it too, so it doesn't "fix" what you meant. He can copy the lines out of your DESIGN.md for you to check.</figcaption>
+      </figure>
+    </section>
+
+    <section class="band" id="terms" aria-labelledby="terms-title">
+      <div class="intro">
+        <h2 id="terms-title">The small print, at full size.</h2>
+      </div>
+      <dl class="titleblock">
+        <div><dt>Price</dt><dd>Free. Open source under the MIT licence.</dd></div>
+        <div><dt>What an inspection costs</dt><dd>Each screen is one Claude Code request on your own account: a few cents on the default model in our own use. Smaller models are cheaper and miss more.</dd></div>
+        <div><dt>What you need</dt><dd>macOS 14 or later, Apple silicon or Intel, with Claude Code installed and signed in.</dd></div>
+        <div><dt>Where a screenshot goes</dt><dd>To Claude, through your own Claude Code, and nowhere else. Claude can read that one image and nothing more: no shell, no edits, no web.</dd></div>
+        <div><dt>What we collect</dt><dd>Nothing. No account, no analytics, no crash reports. The app checks GitHub for a signed update once a day, and you can turn that off.</dd></div>
+        <div><dt>What he never does</dt><dd>Edit your code, drive your simulator, or capture anything you didn't ask him to.</dd></div>
+      </dl>
+      <p class="quiet links"><a href="https://github.com/stevenmckinnon/snag/blob/main/PRIVACY.md">Privacy, in full</a><a href="https://github.com/stevenmckinnon/snag/blob/main/SECURITY.md">Security</a><a href="https://github.com/stevenmckinnon/snag/blob/main/CHANGELOG.md">Changelog</a></p>
+    </section>
+
+    <section class="closing" aria-labelledby="closing-title">
+      <span class="snail big" data-snail aria-hidden="true"></span>
+      <h2 id="closing-title">Show him round.</h2>
+      <p>He brings a sample screen of his own on the first visit, so you see what he does before you give him anything.</p>
+      <div class="actions">
+        <a class="btn primary" href="https://github.com/stevenmckinnon/snag/releases/latest"><span>Download for Mac</span></a>
+        <a class="btn" href="https://github.com/stevenmckinnon/snag">Read the source</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>Snag is made by <a href="https://github.com/stevenmckinnon">Steve McKinnon</a>. It isn't affiliated with Anthropic; Claude and Claude Code are Anthropic's.</p>
+    <p><a href="https://github.com/stevenmckinnon/snag">Source</a><a href="https://github.com/stevenmckinnon/snag/blob/main/PRIVACY.md">Privacy</a><a href="https://github.com/stevenmckinnon/snag/issues">Report a problem</a></p>
+  </footer>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+// Cloudflare deploy for thesnag.app: the built site (dist/) as Workers static assets. No Worker code
+// runs; every page and file is a static asset. The domain is a Workers Custom Domain, so Cloudflare
+// makes the DNS record and certificate itself (the thesnag.app zone must be on the same account).
+// Deployed by `npm run deploy`, and only when the owner says so.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "snag-site",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "thesnag.app", "custom_domain": true }],
+  "assets": { "directory": "./dist", "html_handling": "auto-trailing-slash", "not_found_handling": "404-page" }
+}
