@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy | Snag</title>
+  <meta name="description" content="What the Snag website and the Snag app collect: nothing. No accounts, no analytics, no cookies. A screenshot goes to Claude through your own Claude Code and nowhere else.">
+  <meta name="theme-color" content="#0d1c38">
+  <link rel="canonical" href="https://thesnag.app/privacy">
+  <meta property="og:title" content="Snag and your privacy">
+  <meta property="og:description" content="No accounts, no analytics, no cookies. A screenshot goes to Claude through your own Claude Code and nowhere else.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://thesnag.app/privacy">
+  <meta property="og:image" content="https://thesnag.app/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the page</a>
+
+  <header class="top">
+    <a class="brand" href="/" aria-label="Snag, home"><span class="brand-dot" aria-hidden="true">1</span>Snag</a>
+    <nav aria-label="Site">
+      <a href="/">Home</a>
+      <a href="https://github.com/stevenmckinnon/snag">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <article class="doc">
+      <header>
+        <span class="snail" data-snail aria-hidden="true"></span>
+        <h1>Privacy</h1>
+        <p class="lead">Neither this website nor the app collects anything about you. This page says what does leave your computer, and where it goes.</p>
+        <p class="quiet">Last changed 6 December 2026.</p>
+      </header>
+
+      <section aria-labelledby="site">
+        <h2 id="site">This website</h2>
+        <ul>
+          <li><strong>No cookies, no analytics, no trackers.</strong> The page sets nothing in your browser and counts no visits.</li>
+          <li><strong>Nothing is loaded from anyone else.</strong> The fonts, pictures and scripts all come from thesnag.app. The demonstration at the top of the home page runs in your browser and sends nothing anywhere.</li>
+          <li><strong>No forms and no accounts.</strong> There is nothing to type your details into.</li>
+          <li><strong>Hosting.</strong> The site is served by Cloudflare. Like any web host, Cloudflare handles your request, which includes your IP address and browser type, to deliver the page and keep the service safe. Snag's developer doesn't use that to identify or follow anyone.</li>
+          <li><strong>Downloads.</strong> The download button takes you to GitHub, where the app's releases are kept. GitHub's own privacy statement covers what it records there.</li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="app">
+        <h2 id="app">The app</h2>
+        <ul>
+          <li><strong>No accounts, no analytics, no crash reports.</strong> Nothing is sent to Snag's developer.</li>
+          <li><strong>Where a screenshot goes.</strong> An inspection sends one screenshot and Snag's instructions to Claude, through the Claude Code command you installed and signed in to yourself, under your own Claude account. That is the only place a screenshot goes. Anthropic's terms for your account cover it, as they do when you use Claude Code in Terminal.</li>
+          <li><strong>Nothing is captured until you ask.</strong> You click him, add a file, give him a page, or let a connected coding agent ask for you, which you can switch off.</li>
+          <li><strong>One connection of its own.</strong> A released copy checks a public list on GitHub once a day for a signed update. GitHub sees an ordinary web request. You can turn the check off in Settings.</li>
+          <li><strong>What it keeps stays on your Mac.</strong> Jobs, screenshots he captured and your rulings are kept in Snag's folder in your Library. Deleting that folder removes them.</li>
+          <li><strong>It never edits your code.</strong></li>
+        </ul>
+        <p>The full account, with every file and every request listed, is kept with the source: <a href="https://github.com/stevenmckinnon/snag/blob/main/PRIVACY.md">PRIVACY.md</a>.</p>
+      </section>
+
+      <section aria-labelledby="ask">
+        <h2 id="ask">Questions</h2>
+        <p>Open an issue on <a href="https://github.com/stevenmckinnon/snag/issues">GitHub</a>. For a security problem, use the private report described in <a href="https://github.com/stevenmckinnon/snag/blob/main/SECURITY.md">SECURITY.md</a>.</p>
+      </section>
+    </article>
+  </main>
+
+  <footer class="foot">
+    <p>Snag is made by <a href="https://github.com/stevenmckinnon">Steve McKinnon</a>. It isn't affiliated with Anthropic; Claude and Claude Code are Anthropic's.</p>
+    <p><a href="https://github.com/stevenmckinnon/snag">Source</a><a href="/">Home</a><a href="https://github.com/stevenmckinnon/snag/issues">Report a problem</a></p>
+  </footer>
+
+  <script type="module" src="/src/page.ts"></script>
+</body>
+</html>

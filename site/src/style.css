@@ -360,3 +360,21 @@ h3 { font-size: 1.1875rem; line-height: 1.25; font-weight: 700; }
 
 .foot { padding-block: 32px 48px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px 32px; font-size: 0.875rem; color: var(--chalk-dim); }
 .foot p:last-child { display: flex; gap: 24px; }
+
+/* ---------- Plain pages: privacy, not found */
+.missing { min-block-size: 70vh; align-content: center; }
+.missing h1 { margin-block-start: 40px; font-size: clamp(3.5rem, 11vw, 9rem); line-height: 0.92; letter-spacing: -0.025em; font-weight: 800; font-variation-settings: "wdth" 88; }
+.missing .actions { margin-block-start: 32px; }
+.doc { width: min(46rem, 100% - 2 * var(--g)); margin-inline: auto; padding-block: 64px 96px; }
+.doc header h1 { margin-block-start: 32px; font-size: clamp(2.75rem, 7vw, 4.5rem); line-height: 1; letter-spacing: -0.025em; font-weight: 800; font-variation-settings: "wdth" 88; }
+.doc .lead { margin-block-start: 20px; font-size: 1.25rem; line-height: 1.45; }
+.doc header .quiet { margin-block-start: 12px; }
+.doc section { margin-block-start: 56px; }
+.doc h2 { font-size: 1.75rem; line-height: 1.15; }
+.doc section > p { margin-block-start: 20px; color: var(--chalk-dim); }
+.doc ul { margin-block-start: 20px; display: grid; gap: 14px; }
+.doc li { padding-inline-start: 24px; position: relative; color: var(--chalk-dim); }
+.doc li::before { content: ""; position: absolute; inset-inline-start: 2px; inset-block-start: 0.62em; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--clean); }
+.doc li strong { color: var(--chalk); font-weight: 650; }
+.closing .brew { margin-block-start: 20px; font-size: 0.875rem; }
+.closing .brew code { font-family: var(--form); font-size: 0.8125rem; color: var(--chalk); overflow-wrap: anywhere; }

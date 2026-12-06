@@ -3,7 +3,8 @@
 #   dist/Snag-<version>.dmg   universal, Developer ID signed, notarised and stapled (app and image)
 #   appcast.xml               a new entry for it, signed with the Sparkle key, release notes included
 #   CHANGELOG.md              "Unreleased" becomes this version
-# The last two are left as changes in your working tree. What to run to publish is printed at the
+#   packaging/homebrew/snag.rb  the Homebrew cask, with this version and the image's checksum
+# The last three are left as changes in your working tree. What to run to publish is printed at the
 # end; nothing is committed, tagged, pushed or uploaded to GitHub here. (The app and the image are
 # uploaded to Apple, to be notarised.)
 #
@@ -29,6 +30,8 @@ APP="build/Snag.app"
 DMG="dist/Snag-$VERSION.dmg"
 NOTES="release-notes/$VERSION.md"
 KEY_FILE="Resources/sparkle-public-key.txt"
+CASK="packaging/homebrew/snag.rb"
+TAP_REPO="stevenmckinnon/homebrew-tap"
 SPARKLE_BIN=".build/artifacts/sparkle/Sparkle/bin"
 fail() { echo "release: $*" >&2; exit 1; }
 
@@ -36,6 +39,8 @@ fail() { echo "release: $*" >&2; exit 1; }
 [[ -s "$NOTES" ]] || fail "$NOTES is missing"
 [[ -s "$KEY_FILE" ]] || fail "$KEY_FILE is missing: a release without it could never update itself (see the top of this script)"
 grep -qF "<sparkle:shortVersionString>$VERSION<" appcast.xml && fail "appcast.xml already has $VERSION; raise VERSION"
+python3 -c "import dmgbuild" 2>/dev/null || fail "dmgbuild is missing (pip3 install --user dmgbuild); it lays out the disk image"
+[[ -s "$CASK" ]] || fail "$CASK is missing"
 swift package resolve >/dev/null
 [[ -x "$SPARKLE_BIN/sign_update" && -x "$SPARKLE_BIN/generate_keys" ]] || fail "Sparkle's tools aren't in $SPARKLE_BIN"
 [[ "$("$SPARKLE_BIN/generate_keys" --account "$ACCOUNT" -p 2>/dev/null || true)" == "$(tr -d '[:space:]' < "$KEY_FILE")" ]] \
@@ -65,13 +70,8 @@ ditto -c -k --keepParent "$APP" "$STAGE/Snag.zip"
 xcrun notarytool submit "$STAGE/Snag.zip" --keychain-profile "$PROFILE" --wait
 xcrun stapler staple "$APP"
 
-# A plain image: the app beside a shortcut to Applications.
-mkdir "$STAGE/image"
-cp -R "$APP" "$STAGE/image/Snag.app"
-ln -s /Applications "$STAGE/image/Applications"
-mkdir -p dist
-rm -f "$DMG"
-hdiutil create -volname "Snag" -srcfolder "$STAGE/image" -ov -format UDZO "$DMG" >/dev/null
+# The image: a blueprint window, the app beside a shortcut to Applications (scripts/make-dmg.sh).
+scripts/make-dmg.sh "$APP" "$DMG"
 codesign --force --sign "$IDENTITY" --timestamp "$DMG"
 echo "Sending $DMG to Apple to be notarised…"
 xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait
@@ -116,12 +116,20 @@ if heading in log:
     open(changelog, "w").write(log)
 PY
 
+# The Homebrew cask: this version and this image's checksum.
+SHA="$(shasum -a 256 "$DMG" | cut -d' ' -f1)"
+sed -i '' -E "s/^  version \"[^\"]*\"/  version \"$VERSION\"/; s/^  sha256 \"[^\"]*\"/  sha256 \"$SHA\"/" "$CASK"
+grep -q "sha256 \"$SHA\"" "$CASK" && grep -q "version \"$VERSION\"" "$CASK" || fail "couldn't update $CASK"
+
 cat <<DONE
 
-Made $DMG, and added $VERSION to appcast.xml and CHANGELOG.md. Nothing is published.
+Made $DMG, and added $VERSION to appcast.xml, CHANGELOG.md and $CASK. Nothing is published.
 To publish, in this order (the appcast goes live with the push to main, so the image must be up first):
-  git add VERSION appcast.xml CHANGELOG.md $NOTES && git commit -m "Release $VERSION"
+  git add VERSION appcast.xml CHANGELOG.md $CASK $NOTES && git commit -m "Release $VERSION"
   git tag -a v$VERSION -m "Snag $VERSION" && git push origin v$VERSION
   gh release create v$VERSION "$DMG" --repo $REPO --title "Snag $VERSION" --notes-file $NOTES --verify-tag
   git push origin main
+Then the Homebrew tap ($TAP_REPO), so \`brew upgrade\` offers it: Casks/snag.rb there becomes
+$CASK without its header comment:
+  scripts/publish-cask.sh
 DONE

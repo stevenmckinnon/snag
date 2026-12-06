@@ -11,6 +11,8 @@ enum Launcher {
         if DevRender.runIfAsked(CommandLine.arguments) { return }
         // `Snag --icon-render out.png` draws the app icon.
         if DevIcon.runIfAsked(CommandLine.arguments) { return }
+        // `Snag --dmg-background-render out.png` draws the installer window's background.
+        if DevDMGBackground.runIfAsked(CommandLine.arguments) { return }
         // `Snag --sample-render out.png` draws the sample screen he brings on a first visit.
         if DevSample.runIfAsked(CommandLine.arguments) { return }
         // `Snag --inspect screenshot…` runs the real inspection and prints the job sheet.

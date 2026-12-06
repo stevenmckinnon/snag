@@ -4,6 +4,10 @@ All notable changes to Snag. Versions follow `VERSION`. Release builds use the v
 
 ## Unreleased
 
+- New: install with Homebrew (`brew install --cask stevenmckinnon/tap/snag`).
+- Changed: the installer image opens as a blueprint window with him between the app and Applications.
+- For developers: `scripts/make-dmg.sh` and `packaging/dmg/` (the image, laid out with dmgbuild; its background is drawn by `Snag --dmg-background-render`), `packaging/homebrew/snag.rb` and `scripts/publish-cask.sh`. The site gained a privacy page, a not-found page, a social card and a touch icon (`site/scripts/make-cards.mjs`).
+
 ## 0.3.0 (2026-12-06)
 
 - New: updates. A released copy checks once a day and offers a newer version (Snag › Check for Updates…; Settings › General turns the daily check off). Updates are signed, and one that isn't is refused. A copy built from source never checks.

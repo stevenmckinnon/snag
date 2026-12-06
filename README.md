@@ -7,6 +7,18 @@ whoever's fixing, and sign the screen off.
 Free and open source (MIT). macOS 14 or later, and [Claude Code](https://claude.com/claude-code) installed and signed in:
 every inspection is a Claude Code call on your own account. [PRIVACY.md](PRIVACY.md) says what leaves your Mac.
 
+## Install
+
+Download the latest image from [thesnag.app](https://thesnag.app) or the
+[releases page](https://github.com/stevenmckinnon/snag/releases/latest) and drag Snag to Applications. Or,
+with [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask stevenmckinnon/tap/snag
+```
+
+Either way it keeps itself up to date.
+
 ## First visit
 
 The first time Snag opens with nothing on the walk-round, he brings a sample screen of his own (a made-up
@@ -177,11 +189,13 @@ swift test                 # the logic
 swift run Snag             # run from source
 scripts/build-app.sh       # build/Snag.app, with its icon, signed with your Developer ID if you have one
 scripts/install.sh         # builds it, puts it in /Applications and points Claude Code's snag entry there
-scripts/release.sh         # dist/Snag-<version>.dmg (universal, signed, notarised, stapled) and its appcast entry
+scripts/make-dmg.sh        # the installer image with its blueprint window (needs dmgbuild: pip3 install --user dmgbuild)
+scripts/release.sh         # dist/Snag-<version>.dmg (universal, signed, notarised, stapled), its appcast entry and the cask
+scripts/publish-cask.sh    # after a release: puts packaging/homebrew/snag.rb in the Homebrew tap
 ```
 
-`scripts/release.sh` publishes nothing: it leaves the image in `dist/`, the new entry in `appcast.xml` and
-the changelog as changes for you to commit, and prints the commands that publish. What it needs is at the
+`scripts/release.sh` publishes nothing: it leaves the image in `dist/`, the new entry in `appcast.xml`, the
+changelog and the cask as changes for you to commit, and prints the commands that publish. What it needs is at the
 top of the script.
 
 ### Updates
