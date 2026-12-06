@@ -12,7 +12,7 @@ struct WebCaptureSheet: View {
     @State private var address: String
     @State private var sizes = Set(WebSize.allCases)
     @State private var appearance = WebAppearance.dark
-    @State private var wholePage = false
+    @State private var wholePage = true
     @State private var everyPage = false
     @State private var progress: String?
     @State private var problem: String?
@@ -28,7 +28,7 @@ struct WebCaptureSheet: View {
 
     /// `address`, `progress`, `problem` and the options are only for drawing the sheet to an image in a chosen state.
     init(address: String = "", progress: String? = nil, problem: String? = nil,
-         appearance: WebAppearance = .dark, wholePage: Bool = false, everyPage: Bool = false,
+         appearance: WebAppearance = .dark, wholePage: Bool = true, everyPage: Bool = false,
          onCaptured: @escaping ([URL], String) -> String?, dismiss: @escaping () -> Void) {
         _appearance = State(initialValue: appearance)
         _wholePage = State(initialValue: wholePage)
@@ -179,6 +179,7 @@ struct WebCaptureSheet: View {
         var text = (most == 1 && !wholePage && !everyPage) ? "1 screenshot: \(what)." : "At most \(most) screenshots: \(what)."
         let limit = Preferences.screenLimit
         if most > limit { text += " He inspects the first \(limit) (the limit for one go, in Settings)." }
+        text += " Inspecting them costs \(WebShot.costEstimate(screens: min(most, limit))) at most on your Claude Code account; short pages cost less."
         return text
     }
 

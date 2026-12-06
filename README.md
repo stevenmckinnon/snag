@@ -27,8 +27,8 @@ isn't, he says so and how to fix it, and the message clears by itself when you c
   twice a second, which can slow the app you're using, and pauses after 40 new screens.
 - **Screenshots.** Choose files or a folder, or drop them on the window. HEIC and TIFF files are
   handed to Claude as PNG copies.
-- **A web page.** He loads it at phone, tablet and desktop sizes, light or dark, the first screen or the
-  whole page, one page or up to 20 in the sitemap (he gives up reading sitemaps after a minute). Sign in
+- **A web page.** He loads it at phone, tablet and desktop sizes, light or dark, the whole page (up to 8
+  screens down, the default) or only the first screen, one page or up to 20 in the sitemap (he gives up reading sitemaps after a minute). Sign in
   to a site first from File › Sign In to a Site; File › Sign Out of All Sites forgets every sign-in.
 - **Running simulators.** One screenshot of each, as they are.
 
@@ -55,7 +55,8 @@ job, and a web capture goes on a job named after the site. A browser or the Simu
 so for those he asks once which job the window is for. Screenshots you add by hand go on the job
 that's open.
 
-Jobs are listed down the left, with the open job's screens under its name. Click a job to switch to
+Jobs are listed down the left, with the open job's screens under its name. Web captures at more than
+one size are grouped as Phone, Tablet and Desktop, and each group folds away. Click a job to switch to
 it, the plus to start a new one, and the dots on a job (or a right-click) to rename it, choose its
 project folder or delete it. The line under the snag list's buttons says where a hand-over will go. He asks
 for the project folder the first time a job is handed over.

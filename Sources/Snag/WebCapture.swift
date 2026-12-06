@@ -211,7 +211,7 @@ final class WebCapture: NSObject, WKNavigationDelegate {
         return outcome
     }
 
-    /// One page at one size in one appearance: a single screenshot, or up to four going down the page.
+    /// One page at one size in one appearance: a single screenshot, or up to `WebShot.maxSlices` going down the page.
     private func capture(_ page: URL, label: String, size: WebSize, look: WebAppearance, named: WebAppearance?, wholePage: Bool,
                          into folder: URL, notes: inout [String], saved: (URL) -> Void) async throws -> [URL] {
         let frame = NSRect(x: 0, y: 0, width: size.width, height: size.height)

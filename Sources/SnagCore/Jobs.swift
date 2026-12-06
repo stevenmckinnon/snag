@@ -383,3 +383,39 @@ extension JobBook {
         jobs[index] = job
     }
 }
+
+
+/// A job's screens as the sidebar lists them: web captures grouped by the size they were taken at,
+/// everything else left as it is. Nothing is grouped unless there is more than one size to tell apart.
+public struct ScreenGroups {
+    public struct Sized {
+        public var size: WebSize
+        public var rooms: [Room]
+
+        /// "3 snags", "clean", or how far he has got.
+        public var summary: String {
+            let inspected = rooms.filter { $0.state == .done }.count
+            guard inspected == rooms.count else { return "\(inspected)/\(rooms.count)" }
+            let open = rooms.reduce(0) { $0 + $1.openSnags.count }
+            return open == 0 ? "clean" : "\(open) \(open == 1 ? "snag" : "snags")"
+        }
+    }
+
+    public var loose: [Room]
+    public var sized: [Sized]
+
+    public init(_ rooms: [Room]) {
+        var bySize: [WebSize: [Room]] = [:]
+        var loose: [Room] = []
+        for room in rooms {
+            if let size = WebShot.size(fromLabel: room.label) { bySize[size, default: []].append(room) } else { loose.append(room) }
+        }
+        if bySize.count < 2 {
+            self.loose = rooms
+            self.sized = []
+        } else {
+            self.loose = loose
+            self.sized = WebSize.allCases.compactMap { size in bySize[size].map { Sized(size: size, rooms: $0) } }
+        }
+    }
+}

@@ -176,12 +176,12 @@ final class WebShotTests: XCTestCase {
         XCTAssertFalse(WebShot.fileName(for: URL(string: "https://a.com/x:y/z")!, size: .phone).contains(":"))
     }
 
-    func testSlicesCoverThePageAndStopAtFour() {
+    func testSlicesCoverThePageAndStopAtEight() {
         XCTAssertEqual(WebShot.sliceOffsets(pageHeight: 800, viewportHeight: 844), [0])
         XCTAssertEqual(WebShot.sliceOffsets(pageHeight: 844, viewportHeight: 844), [0])
         // The last slice ends at the foot of the page.
         XCTAssertEqual(WebShot.sliceOffsets(pageHeight: 2000, viewportHeight: 844), [0, 844, 1156])
-        XCTAssertEqual(WebShot.sliceOffsets(pageHeight: 9000, viewportHeight: 900), [0, 900, 1800, 2700])
+        XCTAssertEqual(WebShot.sliceOffsets(pageHeight: 19000, viewportHeight: 900), [0, 900, 1800, 2700, 3600, 4500, 5400, 6300])
         XCTAssertEqual(WebShot.sliceOffsets(pageHeight: 3600, viewportHeight: 900), [0, 900, 1800, 2700])
     }
 }

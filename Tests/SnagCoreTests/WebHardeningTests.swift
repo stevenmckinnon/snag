@@ -92,9 +92,9 @@ final class WebSliceHardeningTests: XCTestCase {
 
     func testAHugeFixedThingIsNotTakenForAHeader() {
         // A full-screen overlay would make the step zero; it is capped at 40% of the screen.
-        let offsets = WebShot.sliceOffsets(pageHeight: 5000, viewportHeight: 1000, coveredAtTop: 1000)
-        XCTAssertEqual(offsets, [0, 600, 1200, 1800])
-        XCTAssertEqual(WebShot.sliceOffsets(pageHeight: 5000, viewportHeight: 1000, coveredAtTop: -50), [0, 1000, 2000, 3000])
+        let offsets = WebShot.sliceOffsets(pageHeight: 3000, viewportHeight: 1000, coveredAtTop: 1000)
+        XCTAssertEqual(offsets, [0, 600, 1200, 1800, 2000])
+        XCTAssertEqual(WebShot.sliceOffsets(pageHeight: 4000, viewportHeight: 1000, coveredAtTop: -50), [0, 1000, 2000, 3000])
     }
 
     func testShortAndVeryLongPages() {
@@ -103,9 +103,9 @@ final class WebSliceHardeningTests: XCTestCase {
         XCTAssertFalse(WebShot.slicesCutShort(pageHeight: 300, viewportHeight: 844))
         XCTAssertEqual(WebShot.sliceOffsets(pageHeight: 120_000, viewportHeight: 900).count, WebShot.maxSlices)
         XCTAssertTrue(WebShot.slicesCutShort(pageHeight: 120_000, viewportHeight: 900))
-        // Exactly four screens is not cut short; with a header it is.
-        XCTAssertFalse(WebShot.slicesCutShort(pageHeight: 3600, viewportHeight: 900))
-        XCTAssertTrue(WebShot.slicesCutShort(pageHeight: 3600, viewportHeight: 900, coveredAtTop: 100))
+        // Exactly eight screens is not cut short; with a header it is.
+        XCTAssertFalse(WebShot.slicesCutShort(pageHeight: 7200, viewportHeight: 900))
+        XCTAssertTrue(WebShot.slicesCutShort(pageHeight: 7200, viewportHeight: 900, coveredAtTop: 100))
     }
 }
 

@@ -383,6 +383,8 @@ struct SourceTile: View {
 
 struct Sidebar: View {
     @ObservedObject var model: AppModel
+    /// Size groups that have been folded away, as "job/size".
+    @State private var collapsed: Set<String> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -437,32 +439,64 @@ struct Sidebar: View {
                 .padding(.leading, 26)
                 .padding(.vertical, 4)
         } else {
-            VStack(spacing: 4) {
-                ForEach(model.round.rooms) { room in
-                    // A button, so the list can be used from the keyboard and VoiceOver.
+            VStack(alignment: .leading, spacing: 4) {
+                let groups = ScreenGroups(model.round.rooms)
+                ForEach(groups.loose) { row($0) }
+                ForEach(groups.sized, id: \.size) { group in
+                    let key = "\(model.book.openID)/\(group.size.rawValue)"
+                    let shut = collapsed.contains(key)
                     Button {
-                        model.selectedRoom = room.id
-                        model.selectedSnag = nil
+                        if shut { collapsed.remove(key) } else { collapsed.insert(key) }
                     } label: {
-                        RoomRow(room: room, selected: room.id == model.selectedRoom)
+                        HStack(spacing: 6) {
+                            Image(systemName: shut ? "chevron.right" : "chevron.down")
+                                .font(.system(size: 8, weight: .bold))
+                                .frame(width: 9)
+                            Text(group.size.title.uppercased())
+                                .font(Theme.label(10, weight: .semibold))
+                                .kerning(1.2)
+                            Spacer(minLength: 4)
+                            Text(group.summary)
+                                .font(Theme.label(10))
+                        }
+                        .foregroundStyle(Theme.chalkDim)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 5)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .contextMenu {
-                        if room.hasFailed {
-                            Button("Try Again") { model.retry(room.id) }
-                        }
-                        Button("Look Again") { model.recheck(room.id) }
-                            .disabled(room.openSnags.isEmpty || room.state != .done || model.rechecking.contains(room.id))
-                        Button("Show in Finder") {
-                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: room.imagePath)])
-                        }
-                        Divider()
-                        Button("Remove from Job", role: .destructive) { model.remove(room.id) }
+                    .accessibilityLabel("\(group.size.title) screens, \(group.summary)")
+                    .accessibilityValue(shut ? "Collapsed" : "Expanded")
+                    if !shut {
+                        ForEach(group.rooms) { row($0) }
                     }
                 }
             }
             .padding(.leading, 8)
             .padding(.top, 2)
+        }
+    }
+
+    private func row(_ room: Room) -> some View {
+        // A button, so the list can be used from the keyboard and VoiceOver.
+        Button {
+            model.selectedRoom = room.id
+            model.selectedSnag = nil
+        } label: {
+            RoomRow(room: room, selected: room.id == model.selectedRoom)
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            if room.hasFailed {
+                Button("Try Again") { model.retry(room.id) }
+            }
+            Button("Look Again") { model.recheck(room.id) }
+                .disabled(room.openSnags.isEmpty || room.state != .done || model.rechecking.contains(room.id))
+            Button("Show in Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: room.imagePath)])
+            }
+            Divider()
+            Button("Remove from Job", role: .destructive) { model.remove(room.id) }
         }
     }
 }

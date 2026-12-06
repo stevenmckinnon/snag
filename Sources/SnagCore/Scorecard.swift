@@ -140,7 +140,7 @@ public enum Scorecard {
 
     /// The second Claude Code call: words in, verdict out, no tools at all.
     public static func askJudge(said: String, snags: [Found]) async throws -> Verdict {
-        let data = try await ClaudeCLI.run(prompt: judgePrompt(said: said, snags: snags), schema: judgeSchema, tools: [], workingDirectory: FileManager.default.temporaryDirectory)
+        let data = try await ClaudeCLI.run(prompt: judgePrompt(said: said, snags: snags), schema: judgeSchema, tools: [], workingDirectory: FileManager.default.temporaryDirectory, name: "Snag: scorecard judge")
         return try ClaudeCLI.decode(data, as: Verdict.self)
     }
 

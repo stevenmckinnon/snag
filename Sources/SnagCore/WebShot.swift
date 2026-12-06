@@ -46,7 +46,7 @@ public enum WebShot {
     /// Screenshots are twice the point size, like a Retina screen.
     public static let scale = 2
     /// A long page is cut into screens, not kept as one tall image: a model loses detail on those.
-    public static let maxSlices = 4
+    public static let maxSlices = 8
 
     /// What someone typed, as a web address. "usedashbar.com" becomes "https://usedashbar.com";
     /// "localhost:3000" and other addresses on this Mac or the local network become http, because a
@@ -154,6 +154,29 @@ public enum WebShot {
         if let appearance { parts.append(appearance.rawValue) }
         if let slice { parts.append(String(slice)) }
         return parts.joined(separator: " – ") + ".png"
+    }
+
+    /// The size a web capture was taken at, read back from its label ("usedashbar.com – home – phone – 2").
+    /// Nil for a screen that isn't a web capture.
+    public static func size(fromLabel label: String) -> WebSize? {
+        let parts = label.components(separatedBy: " – ")
+        guard parts.count >= 3 else { return nil }
+        for part in parts.dropFirst(2) {
+            // A second capture of the same screen is named "… – phone (2)".
+            let word = part.prefix { $0 != " " }
+            if let size = WebSize(rawValue: String(word)) { return size }
+        }
+        return nil
+    }
+
+    /// Roughly what one inspection costs on the owner's Claude Code account, in US cents.
+    public static let centsPerScreen = 6
+
+    /// "about 18 cents" or "about $1.44" for this many screens.
+    public static func costEstimate(screens: Int) -> String {
+        let cents = screens * centsPerScreen
+        if cents < 100 { return "about \(cents) cents" }
+        return "about $" + String(format: "%d.%02d", cents / 100, cents % 100)
     }
 
     /// How far down each slice of a page starts. The last one is pulled back so it ends at the foot

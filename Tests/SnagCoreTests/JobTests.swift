@@ -225,4 +225,31 @@ final class JobTests: XCTestCase {
         XCTAssertTrue(JobSheet.markdown(for: round).hasPrefix("# Snag list\n"))
         XCTAssertTrue(Handoff.sheet(for: round, job: "Bin\nMan").hasPrefix("# Snag list: Bin Man\n"))
     }
+
+    func testWebCapturesAreGroupedBySize() {
+        func room(_ name: String) -> Room { Room(imagePath: "/tmp/\(name).png") }
+        let rooms = [room("usedashbar.com – home – phone – 1"), room("usedashbar.com – home – desktop – dark – 2"),
+                     room("Bin Man – 1"), room("usedashbar.com – home – phone – 2"), room("usedashbar.com – home – tablet (2)")]
+        let groups = ScreenGroups(rooms)
+        XCTAssertEqual(groups.loose.map(\.label), ["Bin Man – 1"])
+        XCTAssertEqual(groups.sized.map(\.size), [.phone, .tablet, .desktop])
+        XCTAssertEqual(groups.sized[0].rooms.count, 2)
+
+        // One size only: nothing to tell apart, so no groups.
+        let one = ScreenGroups([room("usedashbar.com – home – phone – 1"), room("usedashbar.com – home – phone – 2")])
+        XCTAssertTrue(one.sized.isEmpty)
+        XCTAssertEqual(one.loose.count, 2)
+        XCTAssertNil(WebShot.size(fromLabel: "Bin Man – 1"))
+    }
+
+    func testCostEstimateReadsAsMoney() {
+        XCTAssertEqual(WebShot.costEstimate(screens: 3), "about 18 cents")
+        XCTAssertEqual(WebShot.costEstimate(screens: 24), "about $1.44")
+    }
+
+    func testCallsAreNamedAfterTheirScreen() {
+        XCTAssertEqual(ClaudeCLI.sessionName("inspecting", imagePath: "/x/2026-12-06T11-13-37Z/Bin Man – 1.png"), "Snag: inspecting Bin Man – 1")
+        XCTAssertEqual(ClaudeCLI.arguments(schema: "{}", name: "Snag: inspecting Bin Man – 1").suffix(2), ["--name", "Snag: inspecting Bin Man – 1"])
+        XCTAssertFalse(ClaudeCLI.arguments(schema: "{}").contains("--name"))
+    }
 }

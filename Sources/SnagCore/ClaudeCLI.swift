@@ -48,7 +48,9 @@ public enum ClaudeCLI {
     }
 
     /// `tools` is everything Claude may use. The inspector gets Read; an empty list means no tools at all.
-    public static func arguments(schema: String, tools: [String] = ["Read"], model: String? = nil) -> [String] {
+    /// `name` is what the call is listed as wherever running Claude Code sessions are shown (Dashbar,
+    /// `claude agents`). It changes nothing about what the call may do.
+    public static func arguments(schema: String, tools: [String] = ["Read"], model: String? = nil, name: String? = nil) -> [String] {
         var args = ["-p", "--output-format", "json", "--tools", tools.joined(separator: ",")]
         if !tools.isEmpty { args += ["--allowedTools", tools.joined(separator: ",")] }
         args += [
@@ -60,6 +62,7 @@ public enum ClaudeCLI {
             "--json-schema", schema,
         ]
         if let model, !model.isEmpty { args += ["--model", model] }
+        if let name, !name.isEmpty { args += ["--name", name] }
         return args
     }
 
@@ -119,19 +122,28 @@ public enum ClaudeCLI {
         return answer
     }
 
+    /// "Snag: inspecting Bin Man – 1" for a screenshot at this path. Without a name a call is listed
+    /// under its folder, which for a capture is only a date.
+    public static func sessionName(_ doing: String, imagePath: String) -> String {
+        let label = URL(fileURLWithPath: imagePath).deletingPathExtension().lastPathComponent
+        let short = label.count > 60 ? String(label.prefix(60)) + "…" : label
+        return "Snag: \(doing) \(short)"
+    }
+
     public static func inspect(imagePath: String, rubric: Rubric, model: String? = nil) async throws -> Reply {
         // The working directory is the image's own folder, so Read reaches it.
         let folder = URL(fileURLWithPath: imagePath).deletingLastPathComponent()
-        let data = try await run(prompt: rubric.prompt(imagePath: imagePath), schema: Rubric.schema, tools: ["Read"], workingDirectory: folder, model: model)
+        let data = try await run(prompt: rubric.prompt(imagePath: imagePath), schema: Rubric.schema, tools: ["Read"], workingDirectory: folder, model: model,
+                                 name: sessionName("inspecting", imagePath: imagePath))
         return try parse(data)
     }
 
     /// One headless Claude Code call. Returns its JSON reply, already checked for errors; read it with `decode`.
-    public static func run(prompt: String, schema: String, tools: [String], workingDirectory: URL, model: String? = nil) async throws -> Data {
+    public static func run(prompt: String, schema: String, tools: [String], workingDirectory: URL, model: String? = nil, name: String? = nil) async throws -> Data {
         // Cancelled before anything happened: don't even look for Claude Code.
         try Task.checkCancellation()
         guard let binary = locate() else { throw Failure.notInstalled }
-        let ran = try await launch(executable: URL(fileURLWithPath: binary), arguments: arguments(schema: schema, tools: tools, model: model),
+        let ran = try await launch(executable: URL(fileURLWithPath: binary), arguments: arguments(schema: schema, tools: tools, model: model, name: name),
                                    input: Data(prompt.utf8), workingDirectory: workingDirectory)
         do {
             // Only checking it is a healthy reply here; the caller knows what shape the answer is.

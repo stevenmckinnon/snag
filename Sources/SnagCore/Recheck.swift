@@ -37,7 +37,7 @@ public enum Recheck {
             prompt: prompt(imagePath: imagePath, screen: screen, snags: snags),
             schema: schema, tools: ["Read"],
             workingDirectory: URL(fileURLWithPath: imagePath).deletingLastPathComponent(),
-            model: model)
+            model: model, name: ClaudeCLI.sessionName("looking again at", imagePath: imagePath))
         return try ClaudeCLI.decode(data, as: Answer.self)
     }
 }
