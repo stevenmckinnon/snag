@@ -388,6 +388,8 @@ struct Sidebar: View {
     @ObservedObject var model: AppModel
     /// Size groups that have been folded away, as "job/size".
     @State private var collapsed: Set<String> = []
+    /// The open job's screens folded away under its name, so every job can be shut at once.
+    @AppStorage("sidebarOpenJobFolded") private var folded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -417,8 +419,11 @@ struct Sidebar: View {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(model.book.jobs) { job in
                         let open = job.id == model.book.openID
-                        JobRow(model: model, job: job, open: open)
-                        if open {
+                        JobRow(model: model, job: job, open: open, folded: open && folded) {
+                            // The open job folds and unfolds; any other opens, unfolded.
+                            if open { folded.toggle() } else { folded = false; model.openJob(job.id) }
+                        }
+                        if open, !folded {
                             screens
                                 .padding(.bottom, 8)
                         }
@@ -431,6 +436,8 @@ struct Sidebar: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.panelFill)
         .overlay(alignment: .trailing) { Rectangle().fill(Theme.hairline).frame(width: 1) }
+        // A job opened from anywhere else (a new job, an agent's screens) shows its screens.
+        .onChange(of: model.book.openID) { _, _ in folded = false }
     }
 
     /// The open job's screens, hung under its name.
@@ -509,15 +516,18 @@ struct JobRow: View {
     @ObservedObject var model: AppModel
     var job: Job
     var open: Bool
+    /// The open job with its screens folded away.
+    var folded = false
+    var press: () -> Void
     @State private var hovering = false
 
     private var count: Int { job.round.openCount }
 
     var body: some View {
         HStack(spacing: 4) {
-            Button { model.openJob(job.id) } label: {
+            Button(action: press) {
                 HStack(spacing: 7) {
-                    Image(systemName: open ? "chevron.down" : "chevron.right")
+                    Image(systemName: open && !folded ? "chevron.down" : "chevron.right")
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(Theme.chalkDim)
                         .frame(width: 10)
@@ -548,6 +558,8 @@ struct JobRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(open ? .isSelected : [])
+            .accessibilityValue(open ? (folded ? "Collapsed" : "Expanded") : "")
+            .help(open ? (folded ? "Show this job's screens" : "Hide this job's screens") : "Open this job")
             Menu { actions } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 12, weight: .semibold))
