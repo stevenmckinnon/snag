@@ -19,10 +19,10 @@ public struct Rubric: Sendable {
     public static let defaultTaste = """
     - Alignment: things in a row share an edge or a baseline. A page has one left margin, not two. Menu options line up with their icons.
     - Spacing: gaps between like things are even. An icon sits close to its label. Nothing is cramped against an edge, and nothing has far more room than it needs.
-    - Balance: padding inside a container matches left to right and top to bottom. No large unexplained gap on one side. Content is not stranded in a corner of an empty area.
-    - Full width: dividers, progress bars, timelines and highlight bands run the full width of what they belong to, and match their neighbours.
+    - Balance: padding inside a container matches left to right and top to bottom. In a list or sidebar row, the room after the trailing value matches the room before the leading label. No large unexplained gap on one side. Content is not stranded in a corner of an empty area.
+    - Full width: dividers, progress bars, timelines and highlight bands run the full width of what they belong to, and match their neighbours. Every divider in one list starts and ends at the same place.
     - Rows: a control that belongs with a title sits on the title's row, not on a row of its own.
-    - Overlap and clipping: nothing sits over or under a nav bar, a title or the subject of an image. No text is cut off mid-word. Controls keep clear of the screen edge and the safe area. Bottom bars sit flush, with no stray band beneath them.
+    - Overlap and clipping: nothing sits over or under a nav bar, a title or the subject of an image. No text is cut off mid-word. Buttons and controls keep clear of the screen edge and the safe area, with the same inset on each side. Bottom bars sit flush, with no stray band beneath them.
     - Artwork: the subject of a poster or cover is not cropped or covered, and the art sits squarely in its frame.
     - Consistency: the same control has the same colour, shape and size everywhere. Cards in one row are the same height. Inputs in one form share one fill. Corner radii match between an image and its frame and between sibling cards.
     - Colour meaning: red is for destructive actions and errors only. Nothing looks like a warning by accident.
@@ -45,6 +45,8 @@ public struct Rubric: Sendable {
 
         Rules:
         - Report only what is visibly wrong in this image. No feature ideas, no opinions on the copy, nothing about demo content.
+        - Photos, video frames, posters and artwork shown inside the interface are content, not interface. Don't snag what is in them (a line, a pattern, a timecode, colours in the picture); do snag how the interface frames, crops or covers them.
+        - The screenshot may stop part-way down a page. Something cut by the very bottom edge of the image is the end of the capture, not a snag.
         - At most \(Rubric.maxSnagsPerRoom) snags, most noticeable first. Fewer is better. If the screen is fine, return an empty list; a clean screen is a normal result.
         - Each snag names the element and says what is wrong with it.
         - `title`: under 8 words. `detail`: one or two plain sentences.
