@@ -59,6 +59,11 @@ final class AppModel: ObservableObject {
         if ClaudeCLI.locate() == nil {
             problem = ClaudeCLI.Failure.notInstalled.localizedDescription
         }
+        checkSignIn()
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            // Back from signing in in Terminal: look again, and clear the message if it worked.
+            Task { @MainActor in if self?.signedOut == true { self?.checkSignIn() } }
+        }
         // A first visit: he shows what he does on a screen of his own before asking for anything.
         if restore, round.rooms.isEmpty, !Preferences.welcomed {
             Preferences.welcomed = true
@@ -145,7 +150,38 @@ final class AppModel: ObservableObject {
         return rooms.map(\.id)
     }
 
+    // MARK: Is Claude Code ready
+
+    /// True once Claude Code has said it isn't signed in, until it says otherwise.
+    private(set) var signedOut = false
+    /// A setup problem that arrived while he was showing his sample; said once he's finished.
+    private var heldProblem: String?
+
+    /// Ask Claude Code whether it's signed in (free, no inspection), and say so plainly if it isn't.
+    func checkSignIn() {
+        guard ClaudeCLI.locate() != nil else { return }
+        Task {
+            let status = await ClaudeCLI.signInStatus()
+            switch status {
+            case .signedOut:
+                signedOut = true
+                if sampleIsPlaying { heldProblem = ClaudeCLI.signedOutMessage } else { problem = ClaudeCLI.signedOutMessage }
+            case .signedIn:
+                heldProblem = nil
+                if signedOut {
+                    signedOut = false
+                    if problem == ClaudeCLI.signedOutMessage { problem = nil }
+                    says = SnailLines.signedIn
+                }
+            case .unknown:
+                break
+            }
+        }
+    }
+
     // MARK: The sample screen
+
+    private var sampleIsPlaying = false
 
     private var sampleShow: Task<Void, Never>?
 
@@ -162,7 +198,8 @@ final class AppModel: ObservableObject {
         round.rooms.insert(room, at: 0)
         selectedRoom = room.id
         selectedSnag = nil
-        let missing = problem
+        heldProblem = problem ?? heldProblem
+        sampleIsPlaying = true
         problem = nil
         notice = nil
         says = SnailLines.sampleStart
@@ -181,7 +218,8 @@ final class AppModel: ObservableObject {
             self.selectedSnag = nil
             self.says = SnailLines.sampleDone
             // Held back so it didn't talk over him.
-            if let missing { self.problem = missing }
+            self.sampleIsPlaying = false
+            if let held = self.heldProblem { self.problem = held; self.heldProblem = nil }
         }
     }
 

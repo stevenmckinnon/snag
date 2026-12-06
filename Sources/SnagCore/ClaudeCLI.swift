@@ -76,6 +76,37 @@ public enum ClaudeCLI {
         return places.first(where: fileExists)
     }
 
+    /// Whether Claude Code is signed in, as far as it will say without making a paid call.
+    public enum SignIn: Equatable, Sendable {
+        case signedIn
+        case signedOut
+        /// It didn't answer in a way we can read (an older Claude Code, a timeout). Say nothing.
+        case unknown
+    }
+
+    public static let signedOutMessage = "Claude Code is installed but not signed in, so he can't inspect anything yet. Open Terminal, run `claude auth login`, then come back here."
+
+    /// Reads the answer to `claude auth status --json`. Only the signed-in flag is looked at.
+    public static func signIn(from output: Data) -> SignIn {
+        struct Status: Decodable { var loggedIn: Bool? }
+        guard let status = try? JSONDecoder().decode(Status.self, from: output), let loggedIn = status.loggedIn else { return .unknown }
+        return loggedIn ? .signedIn : .signedOut
+    }
+
+    /// Asks Claude Code whether it's signed in. Free and quick; `.unknown` if it can't be asked.
+    public static func signInStatus(executable: String? = locate(), timeLimit: Double = 10) async -> SignIn {
+        guard let executable else { return .unknown }
+        do {
+            let ran = try await TimeLimit.run(seconds: timeLimit) {
+                try await launch(executable: URL(fileURLWithPath: executable), arguments: ["auth", "status", "--json"],
+                                 input: Data(), workingDirectory: FileManager.default.temporaryDirectory)
+            }
+            return signIn(from: ran.output)
+        } catch {
+            return .unknown
+        }
+    }
+
     public static func parse(_ data: Data) throws -> Reply {
         try decode(data, as: Reply.self)
     }

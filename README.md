@@ -13,6 +13,9 @@ plant app with four faults drawn in) and snags it while you watch. No Claude Cod
 goes as soon as you add a screen of yours. Help › Show His Sample Screen plays it again;
 `swift run Snag --sample-render out.png` draws the sample on its own.
 
+At launch he also asks Claude Code whether it's signed in (`claude auth status`, free, no inspection). If it
+isn't, he says so and how to fix it, and the message clears by itself when you come back from signing in.
+
 ## Showing him round
 
 - **Watch a window.** Pick a simulator, one of your Mac apps or a browser window, then use it as normal.

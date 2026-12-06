@@ -233,3 +233,29 @@ final class ReviewSmallFixTests: XCTestCase {
         XCTAssertEqual(store.restore { $0 == "/s/kept.png" }.missing, [])
     }
 }
+
+final class SignInTests: XCTestCase {
+    func testTheStatusAnswerSaysSignedInOrOut() {
+        XCTAssertEqual(ClaudeCLI.signIn(from: Data(#"{"loggedIn": true, "authMethod": "claude.ai"}"#.utf8)), .signedIn)
+        XCTAssertEqual(ClaudeCLI.signIn(from: Data(#"{"loggedIn": false}"#.utf8)), .signedOut)
+    }
+
+    func testAnAnswerHeCannotReadIsUnknownNotSignedOut() {
+        XCTAssertEqual(ClaudeCLI.signIn(from: Data("error: unknown command 'auth'".utf8)), .unknown)
+        XCTAssertEqual(ClaudeCLI.signIn(from: Data(#"{"authMethod": "none"}"#.utf8)), .unknown)
+        XCTAssertEqual(ClaudeCLI.signIn(from: Data()), .unknown)
+    }
+
+    func testAskingARealProgramReadsWhatItPrints() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("snag-signin-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let stub = folder.appendingPathComponent("claude")
+        try "#!/bin/sh\necho '{\"loggedIn\": false}'\n".write(to: stub, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+        let status = await ClaudeCLI.signInStatus(executable: stub.path)
+        XCTAssertEqual(status, .signedOut)
+        let none = await ClaudeCLI.signInStatus(executable: nil)
+        XCTAssertEqual(none, .unknown)
+    }
+}

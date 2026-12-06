@@ -58,6 +58,7 @@ enum SnailLines {
     static let welcome = "Morning. Show me round and I'll tell you what I'd send back."
     static let sampleStart = "Morning. I've brought a screen of my own. Watch what I do with it."
     static let sampleDone = "Four snags on mine. Now show me yours: watch a window, or add screens."
+    static let signedIn = "Claude Code's signed in. Ready when you are."
     static let sampleNoted = "Noted. I'd remember that on a real screen."
 
     static func inspecting(done: Int, of total: Int) -> String {
