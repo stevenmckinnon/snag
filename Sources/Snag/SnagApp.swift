@@ -69,7 +69,7 @@ struct SnagApp: App {
             }
             CommandGroup(replacing: .help) {
                 Button("Show His Sample Screen") { model.showSample() }
-                Button("Check Claude Code Is Signed In") { model.checkSignIn() }
+                Button("Check Claude Code Is Signed In") { model.checkSetup(asked: true) }
             }
         }
 

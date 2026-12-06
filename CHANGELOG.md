@@ -4,6 +4,12 @@ All notable changes to Snag. Versions follow `VERSION`. Release builds use the v
 
 ## Unreleased
 
+- New: a first visit without Claude Code, or with it signed out, gets a card that says so and what to do: copy the install command, open the guide, or open Terminal to sign in. He notices when it's sorted. Screens added meanwhile wait and start by themselves.
+- New: before the first inspection you pay for, he says what one costs (about 6 cents a screen in our own use) and waits for your go-ahead. Asked once. A connected agent can't have him inspect until you've done that.
+- New: he finds Claude Code installed outside the usual folders (a Node version manager's, a custom prefix) by asking your shell where it is.
+- New: "Reopen Snag" beside "Open Settings" when he's paused for Screen Recording, since macOS only lets a newly allowed app record once it's reopened.
+- For developers: `FirstRun` (SnagCore); test launches can name a stand-in Claude Code with `SNAG_CLAUDE=<path>` and add screenshots with `SNAG_ADD_SCREENS=<path>:<path>`.
+
 ## 0.3.1 (2026-12-06)
 
 - New: install with Homebrew (`brew install --cask stevenmckinnon/tap/snag`).

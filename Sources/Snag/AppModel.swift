@@ -71,9 +71,11 @@ final class AppModel: ObservableObject {
             // reported gone at every launch.
             if !saved.missing.isEmpty { store.save(book) }
         }
-        if ClaudeCLI.locate() == nil {
-            problem = ClaudeCLI.Failure.notInstalled.localizedDescription
+        // Someone who has had screens inspected already knows what it costs.
+        if restore, !Preferences.costAgreed, book.jobs.contains(where: { $0.round.rooms.contains { $0.state == .done && !SampleScreen.isSample($0) } }) {
+            Preferences.costAgreed = true
         }
+        refreshSetup()
         if restore {
             keepEarlierRulings()
             watchInbox()
@@ -88,16 +90,24 @@ final class AppModel: ObservableObject {
                 return !self.rechecking.isEmpty || self.book.jobs.contains { $0.round.rooms.contains { $0.state == .inspecting } }
             }
         }
-        checkSignIn()
+        checkSetup()
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            // Back from signing in in Terminal: look again, and clear the message if it worked.
-            Task { @MainActor in if self?.signedOut == true { self?.checkSignIn() } }
+            // Back from installing or signing in in Terminal: look again, and put the card away if it worked.
+            Task { @MainActor in if let self, self.setup != .ready { self.checkSetup() } }
         }
         // For driving the app in a test launch: `SNAG_WATCH_WINDOW=<window id>` starts watching it.
         if restore, let wanted = ProcessInfo.processInfo.environment["SNAG_WATCH_WINDOW"].flatMap(UInt32.init) {
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(1))
                 if let entry = WindowList.current().first(where: { $0.id == wanted }) { self?.startWatching(entry) }
+            }
+        }
+        // For driving the app in a test launch: `SNAG_ADD_SCREENS=<path>:<path>` adds those screenshots
+        // a moment after launch, as if they'd been dropped on the window.
+        if restore, let paths = ProcessInfo.processInfo.environment["SNAG_ADD_SCREENS"], !paths.isEmpty {
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(2))
+                self?.addPicked(paths.split(separator: ":").map { URL(fileURLWithPath: String($0)) })
             }
         }
         // A first visit: he shows what he does on a screen of his own before asking for anything.
@@ -204,36 +214,111 @@ final class AppModel: ObservableObject {
 
     // MARK: Is Claude Code ready
 
+    /// What stands between the owner and an inspection. A card under the header says what to do.
+    @Published private(set) var setup: FirstRun.Setup = .ready
+    /// Screens are waiting for the owner to see what an inspection costs and say go.
+    @Published private(set) var awaitingGoAhead = false
     /// True once Claude Code has said it isn't signed in, until it says otherwise.
     private(set) var signedOut = false
-    /// A setup problem that arrived while he was showing his sample; said once he's finished.
+    /// A problem that arrived while he was showing his sample; said once he's finished.
     private var heldProblem: String?
 
-    /// Ask Claude Code whether it's signed in (free, no inspection), and say so plainly if it isn't.
-    func checkSignIn() {
-        guard ClaudeCLI.locate() != nil else { return }
+    private func refreshSetup() {
+        let now = FirstRun.setup(claudeFound: ClaudeCLI.locate() != nil, signedOut: signedOut)
+        guard now != setup else { return }
+        let before = setup
+        setup = now
+        if now == .ready {
+            if before == .signedOut { says = SnailLines.signedIn } else { says = SnailLines.claudeFound }
+            // Screens that were added while he couldn't look.
+            inspect()
+        }
+    }
+
+    /// Look for Claude Code and ask whether it's signed in (free, no inspection). `asked` is the
+    /// owner pressing Check again, who is owed an answer either way.
+    func checkSetup(asked: Bool = false) {
         Task {
-            let status = await ClaudeCLI.signInStatus()
-            switch status {
-            case .signedOut:
-                signedOut = true
-                if sampleIsPlaying { heldProblem = ClaudeCLI.signedOutMessage } else { problem = ClaudeCLI.signedOutMessage }
-            case .signedIn:
-                heldProblem = nil
-                if signedOut {
-                    signedOut = false
-                    if problem == ClaudeCLI.signedOutMessage { problem = nil }
-                    says = SnailLines.signedIn
+            if ClaudeCLI.locate() == nil { await ClaudeCLI.searchShell() }
+            if ClaudeCLI.locate() != nil {
+                switch await ClaudeCLI.signInStatus() {
+                case .signedOut: signedOut = true
+                case .signedIn: signedOut = false
+                case .unknown: break
                 }
-            case .unknown:
-                break
+            }
+            refreshSetup()
+            guard asked else { return }
+            switch setup {
+            case .ready: says = SnailLines.signedIn
+            case .noClaudeCode: says = SnailLines.stillNoClaude
+            case .signedOut: says = SnailLines.stillSignedOut
             }
         }
     }
 
+    /// Why screens that are waiting aren't being looked at, when it isn't simply their turn.
+    var heldUp: (title: String, detail: String, caption: String)? {
+        switch setup {
+        case .noClaudeCode: return ("Waiting for Claude Code", "He'll start as soon as it's installed and signed in.", "WAITING FOR CLAUDE CODE")
+        case .signedOut: return ("Waiting for you to sign in", "He'll start as soon as Claude Code is signed in.", "WAITING FOR CLAUDE CODE TO BE SIGNED IN")
+        case .ready: return awaitingGoAhead ? ("Waiting for your go-ahead", "Nothing is sent until you say so, up at the top.", "WAITING FOR YOUR GO-AHEAD") : nil
+        }
+    }
+
+    /// How many screens are waiting for the go-ahead, across every job.
+    var waitingForGoAhead: Int {
+        book.jobs.reduce(0) { $0 + $1.round.rooms.filter { $0.state == .waiting }.count }
+    }
+
+    /// The owner has read what an inspection costs and said go. Asked once.
+    func agreeToCost() {
+        Preferences.costAgreed = true
+        awaitingGoAhead = false
+        inspect()
+    }
+
+    func copyInstallCommand() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(FirstRun.installCommand, forType: .string)
+        says = SnailLines.installCopied
+    }
+
+    func openInstallGuide() {
+        if let url = URL(string: FirstRun.installGuide) { NSWorkspace.shared.open(url) }
+    }
+
+    /// Opens Terminal on Claude Code's own sign-in.
+    func signInInTerminal() {
+        guard let claude = ClaudeCLI.locate() else { return checkSetup(asked: true) }
+        let script = store.file.deletingLastPathComponent().appendingPathComponent("Sign in to Claude Code.command")
+        do {
+            try FileManager.default.createDirectory(at: script.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FirstRun.signInScript(claude: claude).write(to: script, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+            guard NSWorkspace.shared.open(script) else { throw CocoaError(.fileNoSuchFile) }
+            says = SnailLines.signingIn
+        } catch {
+            problem = "Couldn't open Terminal. Open it yourself and run: claude auth login"
+        }
+    }
+
+    /// Quit and open again: macOS only lets a newly allowed app record the screen once it's reopened.
+    func reopenSnag() {
+        let bundle = Bundle.main.bundlePath
+        guard bundle.hasSuffix(".app") else { return }
+        let open = Process()
+        open.executableURL = URL(fileURLWithPath: "/bin/sh")
+        // Waits for this copy to go, then opens it afresh.
+        open.arguments = ["-c", "while kill -0 \(ProcessInfo.processInfo.processIdentifier) 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$0\"", bundle]
+        open.environment = [:]
+        guard (try? open.run()) != nil else { return }
+        NSApp.terminate(nil)
+    }
+
     // MARK: The sample screen
 
-    private var sampleIsPlaying = false
+    @Published private(set) var sampleIsPlaying = false
 
     private var sampleShow: Task<Void, Never>?
 
@@ -344,14 +429,26 @@ final class AppModel: ObservableObject {
         selectedRoom = nil
         selectedSnag = nil
         notice = nil
-        problem = ClaudeCLI.locate() == nil ? ClaudeCLI.Failure.notInstalled.localizedDescription : nil
+        problem = nil
+        awaitingGoAhead = false
         says = SnailLines.welcome
     }
 
     // MARK: Inspecting
 
     func inspect() {
-        guard inspection == nil, book.hasWaiting else { return }
+        guard inspection == nil, book.hasWaiting else {
+            if !book.hasWaiting { awaitingGoAhead = false }
+            return
+        }
+        // Without Claude Code, or signed out, the screens wait and the card says what to do.
+        guard setup == .ready else { return }
+        // The first inspection the owner pays for waits until they've seen what one costs.
+        guard Preferences.costAgreed else {
+            if !awaitingGoAhead { says = SnailLines.beforeILook }
+            awaitingGoAhead = true
+            return
+        }
         problem = nil
         inspectionRun += 1
         let run = inspectionRun
@@ -646,6 +743,9 @@ final class AppModel: ObservableObject {
     }
 
     private func serve(_ request: AgentRequest) async -> AgentStatus {
+        if let refusal = FirstRun.agentRefusal(setup: setup, costAgreed: Preferences.costAgreed) {
+            return AgentStatus(.failed, refusal)
+        }
         guard Preferences.agentsMayInspect else {
             return AgentStatus(.failed, "The owner has turned off inspections at an agent's request (Snag › Settings › Agents). Work from get_snags, and leave checking to the owner.")
         }
@@ -1391,6 +1491,12 @@ enum Preferences {
     static var welcomed: Bool {
         get { defaults.bool(forKey: "welcomed") }
         set { defaults.set(newValue, forKey: "welcomed") }
+    }
+
+    /// The owner has seen what an inspection costs and started one. Asked once, before the first.
+    static var costAgreed: Bool {
+        get { defaults.bool(forKey: "costAgreed") }
+        set { defaults.set(newValue, forKey: "costAgreed") }
     }
 
     /// Inspect every new screen of a watched window without being asked. Off: the owner clicks him.

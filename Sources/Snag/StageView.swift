@@ -63,7 +63,7 @@ struct StageView: View {
             Text(SampleScreen.isSample(room) ? "HIS SAMPLE SCREEN · LOOKING…" : "LOOKING…")
                 .font(Theme.label(11, weight: .semibold)).kerning(1.4).foregroundStyle(Theme.tape)
         case .waiting:
-            Text("WAITING HIS TURN").font(Theme.label(11, weight: .semibold)).kerning(1.4).foregroundStyle(Theme.chalkDim)
+            Text(model.heldUp?.caption ?? "WAITING HIS TURN").font(Theme.label(11, weight: .semibold)).kerning(1.4).foregroundStyle(Theme.chalkDim)
         case .done:
             // The sidebar and the snag list name the screen; this says which file it is.
             Text(SampleScreen.isSample(room) ? "HIS SAMPLE SCREEN · TRY FIXED AND NOT A SNAG, THEN SHOW HIM YOURS" : room.label.uppercased())

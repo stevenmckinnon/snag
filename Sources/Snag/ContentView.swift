@@ -18,6 +18,7 @@ struct ContentView: View {
     var body: some View {
         VStack(spacing: 0) {
             HeaderBar(model: model, watcher: watcher, addWeb: { capturingWeb = true }, watch: { pickingWindow = true })
+            SetupCard(model: model)
             HStack(spacing: 0) {
                 // The list of jobs stays out of the way until there is a job to list.
                 if model.book.jobs.count > 1 || !model.job.isBlank {
@@ -166,6 +167,13 @@ struct HeaderBar: View {
                         .font(Theme.body(12, weight: .semibold))
                         .foregroundStyle(Theme.tape)
                         .help("Allow Screen Recording for Snag there, then quit and reopen Snag")
+                    if Bundle.main.bundlePath.hasSuffix(".app") {
+                        Button("Reopen Snag") { model.reopenSnag() }
+                            .buttonStyle(.plain)
+                            .font(Theme.body(12, weight: .semibold))
+                            .foregroundStyle(Theme.tape)
+                            .help("Once Screen Recording is on for Snag, it has to quit and open again before macOS lets it record. Your jobs are kept.")
+                    }
                 }
                 if isPaused && watcher.canCarryOn {
                     Button("Carry on") { watcher.resume() }
@@ -195,6 +203,72 @@ struct HeaderBar: View {
     }
 
     private var isPaused: Bool { pauseReason != nil }
+}
+
+/// What the owner has to do before he can inspect: get Claude Code, sign it in, or say go once
+/// they've seen what an inspection costs. Sits under the header, on paper, until it's dealt with.
+struct SetupCard: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        // He isn't interrupted while he's showing his sample.
+        if !model.sampleIsPlaying, let card = FirstRun.card(for: model.setup) {
+            paper(card) {
+                switch model.setup {
+                case .noClaudeCode:
+                    Button("Copy install command") { model.copyInstallCommand() }
+                        .buttonStyle(PaperButtonStyle(prominent: true))
+                        .help("Copies Anthropic's installer line: \(FirstRun.installCommand)")
+                    Button("Installation guide") { model.openInstallGuide() }
+                        .buttonStyle(PaperButtonStyle(prominent: false))
+                        .help("Opens Claude Code's setup guide in your browser")
+                case .signedOut:
+                    Button("Open Terminal to sign in") { model.signInInTerminal() }
+                        .buttonStyle(PaperButtonStyle(prominent: true))
+                        .help("Opens Terminal and runs: claude auth login")
+                case .ready:
+                    EmptyView()
+                }
+                Button("Check again") { model.checkSetup(asked: true) }
+                    .buttonStyle(PaperButtonStyle(prominent: false))
+            }
+        } else if model.awaitingGoAhead, model.setup == .ready {
+            let screens = model.waitingForGoAhead
+            paper(FirstRun.goAhead(screens: screens, limit: Preferences.screenLimit)) {
+                Button(FirstRun.goAheadButton(screens: screens)) { model.agreeToCost() }
+                    .buttonStyle(PaperButtonStyle(prominent: true))
+                    .keyboardShortcut(.defaultAction)
+                    .help("He won't ask again")
+            }
+        }
+    }
+
+    private func paper(_ card: FirstRun.Card, @ViewBuilder buttons: () -> some View) -> some View {
+        HStack(alignment: .center, spacing: 20) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(card.title)
+                    .font(Theme.body(14, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                Text(card.body)
+                    .font(Theme.body(12))
+                    .foregroundStyle(Theme.inkDim)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 0)
+            HStack(spacing: 8) { buttons() }
+                .fixedSize()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Theme.paper, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.paperEdge, lineWidth: 1))
+        .shadow(color: .black.opacity(0.25), radius: 8, y: 3)
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 4)
+    }
 }
 
 /// The snail in the header, acting out what's going on: inspecting, pleased with a clean round, caught

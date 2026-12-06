@@ -68,8 +68,15 @@ public enum ClaudeCLI {
         return args
     }
 
-    /// A Mac app doesn't get the shell's PATH, so look where Claude Code installs itself.
-    public static func locate(home: String = NSHomeDirectory(), fileExists: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }) -> String? {
+    /// For a test launch: `SNAG_CLAUDE=<path>` is used in place of the real Claude Code, and nowhere
+    /// else is looked. A path with nothing at it stands for "not installed".
+    public static let overrideVariable = "SNAG_CLAUDE"
+
+    /// A Mac app doesn't get the shell's PATH, so look where Claude Code installs itself, then at
+    /// wherever the owner's own shell found it (`searchShell`).
+    public static func locate(home: String = NSHomeDirectory(), environment: [String: String] = ProcessInfo.processInfo.environment,
+                              fileExists: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }) -> String? {
+        if let named = environment[overrideVariable], !named.isEmpty { return fileExists(named) ? named : nil }
         let places = [
             "\(home)/.local/bin/claude",
             "\(home)/.claude/local/claude",
@@ -78,7 +85,41 @@ public enum ClaudeCLI {
             "\(home)/.npm-global/bin/claude",
             "\(home)/.bun/bin/claude",
         ]
-        return places.first(where: fileExists)
+        if let found = places.first(where: fileExists) { return found }
+        if let found = shellFound.value, fileExists(found) { return found }
+        return nil
+    }
+
+    /// Where the owner's login shell last said `claude` is, if it was asked and had an answer.
+    private static let shellFound = Kept<String>()
+
+    /// Asks the owner's own shell where `claude` is, for installs outside the usual folders (a Node
+    /// version manager's, a custom prefix). Only worth calling when `locate` finds nothing. The
+    /// answer is remembered for `locate`. Nothing is asked in a test launch that names its own.
+    @discardableResult
+    public static func searchShell(environment: [String: String] = ProcessInfo.processInfo.environment, timeLimit: Double = 8) async -> String? {
+        guard environment[overrideVariable] == nil else { return nil }
+        let shell = environment["SHELL"].flatMap { $0.hasPrefix("/") ? $0 : nil } ?? "/bin/zsh"
+        guard FileManager.default.isExecutableFile(atPath: shell) else { return nil }
+        // A login, interactive shell, so the lines in the owner's profile that set PATH are read.
+        let ran = try? await TimeLimit.run(seconds: timeLimit) {
+            try await launch(executable: URL(fileURLWithPath: shell), arguments: ["-l", "-i", "-c", "command -v claude"],
+                             input: Data(), workingDirectory: FileManager.default.temporaryDirectory)
+        }
+        guard let ran, let found = FirstRun.claudePath(inShellOutput: String(decoding: ran.output, as: UTF8.self),
+                                                      isExecutable: { FileManager.default.isExecutableFile(atPath: $0) }) else { return nil }
+        shellFound.value = found
+        return found
+    }
+
+    /// One value behind a lock.
+    private final class Kept<Value: Sendable>: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: Value?
+        var value: Value? {
+            get { lock.lock(); defer { lock.unlock() }; return stored }
+            set { lock.lock(); stored = newValue; lock.unlock() }
+        }
     }
 
     /// Whether Claude Code is signed in, as far as it will say without making a paid call.

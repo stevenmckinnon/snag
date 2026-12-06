@@ -29,7 +29,7 @@ Each of these runs your installed `claude` command once, in a restricted mode: i
 - **Import from a design document** (house rules, only when you press it, and only for a long document): the text of that file, up to 60,000 characters. No images.
 - **Marking him against your decisions** (`Snag --rulings --run` and `--scorecard`, developer commands you run yourself): the kept screenshots again, and your own words about each fault.
 
-At launch Snag also runs `claude auth status` to see whether Claude Code is signed in. It reads the answer; nothing of yours is sent.
+At launch Snag also runs `claude auth status` to see whether Claude Code is signed in. It reads the answer; nothing of yours is sent. If Claude Code isn't in any of the usual folders, Snag asks your own shell where it is (it runs your login shell once with `command -v claude`, which reads your shell's startup files as opening Terminal does) and keeps only the path.
 
 Anthropic's handling of what is sent is covered by the terms and privacy policy of your Claude account, the same as when you use Claude Code in Terminal. Each call is paid for by that account.
 

@@ -15,6 +15,11 @@ and don't add another dependency without the owner saying so.
 - `swift test`
 - Any run of the app or a dev command: set `SNAG_SUPPORT_DIR` to a scratch folder, so the owner's
   jobs, lists and sign-ins are never touched.
+- To see the app as a stranger would, name a stand-in Claude Code: `SNAG_CLAUDE=<path>` (a path with
+  nothing at it is "not installed"; a script that answers `auth status --json` with
+  `{"loggedIn": false}` is "signed out"). `SNAG_ADD_SCREENS=<path>:<path>` adds screenshots two seconds
+  after launch. The cost go-ahead is the `costAgreed` default; don't pass `-costAgreed NO` on the
+  command line when testing the go-ahead itself, or the saved answer is never read back.
 - Look at what you changed. Every view has an offline render (see the README's developer commands);
   run it and open the PNG. Scroll views are swapped for stacks in these renders (`Scroller`).
 - `--inspect`, `--recheck` and `--scorecard` make real Claude Code calls on the owner's account. One

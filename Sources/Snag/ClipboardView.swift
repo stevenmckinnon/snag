@@ -150,7 +150,7 @@ struct ClipboardView: View {
 
     private func emptyTitle(for room: Room) -> String {
         switch room.state {
-        case .waiting: return "Waiting his turn"
+        case .waiting: return model.heldUp?.title ?? "Waiting his turn"
         case .inspecting: return "Having a look"
         case .failed: return "Couldn't inspect this one"
         case .done: return "Nothing to send back"
@@ -159,7 +159,7 @@ struct ClipboardView: View {
 
     private func emptyDetail(for room: Room) -> String {
         switch room.state {
-        case .waiting: return "He does three screens at a time."
+        case .waiting: return model.heldUp?.detail ?? "He does three screens at a time."
         case .inspecting: return "Snags appear here as he finds them."
         case .failed: return "The reason is under the screenshot, with Try again."
         case .done: return "This screen passed."
