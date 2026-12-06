@@ -68,7 +68,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    /// Set by the model: true while he's watching a window from his perch.
+    @MainActor static var isWatching: () -> Bool = { false }
+
+    /// Closing the window quits Snag, unless he's watching: then he stays on his perch, and clicking
+    /// him (or the Dock icon) brings the window back.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        MainActor.assumeIsolated { !Self.isWatching() }
+    }
 }
 
 /// Draws the main window with made-up findings, for checking the design without driving the app.

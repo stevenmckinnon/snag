@@ -59,10 +59,19 @@ final class AppModel: ObservableObject {
         if ClaudeCLI.locate() == nil {
             problem = ClaudeCLI.Failure.notInstalled.localizedDescription
         }
+        // Closing the window while he's watching leaves him on his perch; otherwise it quits Snag.
+        if restore { AppDelegate.isWatching = { [weak self] in self?.watcher.window != nil } }
         checkSignIn()
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             // Back from signing in in Terminal: look again, and clear the message if it worked.
             Task { @MainActor in if self?.signedOut == true { self?.checkSignIn() } }
+        }
+        // For driving the app in a test launch: `SNAG_WATCH_WINDOW=<window id>` starts watching it.
+        if restore, let wanted = ProcessInfo.processInfo.environment["SNAG_WATCH_WINDOW"].flatMap(UInt32.init) {
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                if let entry = WindowList.current().first(where: { $0.id == wanted }) { self?.startWatching(entry) }
+            }
         }
         // A first visit: he shows what he does on a screen of his own before asking for anything.
         if restore, round.rooms.isEmpty, !Preferences.welcomed {
@@ -455,9 +464,23 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Opens the main window again after it has been closed. Set by the window itself.
+    var reopenWindow: (() -> Void)?
+
     private func comeForward() {
         NSApp.activate(ignoringOtherApps: true)
-        NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
+        if let window = NSApp.windows.first(where: { $0.canBecomeMain && $0.isVisible }) {
+            window.makeKeyAndOrderFront(nil)
+        } else {
+            // The owner closed the window and left him watching: open it again, and if the scene
+            // kept the old one hidden instead, show that.
+            reopenWindow?()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                if !NSApp.windows.contains(where: { $0.canBecomeMain && $0.isVisible }) {
+                    NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
+                }
+            }
+        }
         if let currentWatched, round.rooms.contains(where: { $0.id == currentWatched }) {
             selectedRoom = currentWatched
         }
@@ -561,15 +584,30 @@ final class AppModel: ObservableObject {
         if let file { try? FileManager.default.removeItem(at: file) }
     }
 
-    func copyJobSheet() {
+    /// True for a moment after the job sheet is copied, so the copy button can say so whether it was
+    /// pressed or the menu was used.
+    @Published private(set) var justCopied = false
+    private var copiedReset: Task<Void, Never>?
+
+    /// True when the job sheet went onto the clipboard.
+    @discardableResult
+    func copyJobSheet() -> Bool {
         clearMessages()
         guard ownRound.openCount > 0 else {
             notice = isShowingSample ? "Those are on his sample screen. Show him your app and there'll be a job sheet to copy." : "Nothing open to copy."
-            return
+            return false
         }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(JobSheet.markdown(for: ownRound), forType: .string)
         says = SnailLines.copied
+        copiedReset?.cancel()
+        justCopied = true
+        copiedReset = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.8))
+            guard !Task.isCancelled else { return }
+            self?.justCopied = false
+        }
+        return true
     }
 
     /// Open Claude Code in the project these screens belong to, with the open snags as its first message.

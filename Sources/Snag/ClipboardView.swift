@@ -157,24 +157,35 @@ struct ClipboardView: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             Button { model.copyJobSheet() } label: {
-                Image(systemName: "doc.on.doc").font(.system(size: 12, weight: .semibold)).frame(height: 15)
+                HStack(spacing: 5) {
+                    Image(systemName: model.justCopied ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(width: 15, height: 15)
+                    if model.justCopied { Text("Copied") }
+                }
+                .foregroundStyle(model.justCopied ? Theme.fixed : Theme.ink)
             }
+            .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.7), value: model.justCopied)
             .buttonStyle(PaperButtonStyle(prominent: false))
             .disabled(model.round.openCount == 0)
             .help("Copy every open snag as Markdown")
-            .accessibilityLabel("Copy job sheet")
+            .accessibilityLabel(model.justCopied ? "Job sheet copied" : "Copy job sheet")
 
             Button("Hand to Claude Code") { model.handToClaude() }
                 .buttonStyle(PaperButtonStyle(prominent: false))
+                .lineLimit(1)
+                .fixedSize()
                 .disabled(model.round.openCount == 0)
                 .help(handOverHelp)
 
-            Spacer(minLength: 4)
+            Spacer(minLength: 0)
 
             Button("Sign off") { model.signOff() }
                 .buttonStyle(PaperButtonStyle(prominent: true))
+                .lineLimit(1)
+                .fixedSize()
                 .disabled(!model.round.canSignOff || model.signedOff)
                 .help(model.round.canSignOff ? "Every screen inspected, nothing open" : "Sign off once every screen is inspected and no snags are open")
         }

@@ -19,6 +19,8 @@ Native macOS app, SwiftUI, SwiftPM, macOS 14+. No third-party dependencies.
 - Changing `Rubric.defaultTaste` or the prompt? Run the scorecard before and after and report both.
   One run of noise is unmeasured, so a change of one or two cases proves little.
 
+- To drive watching in a test launch without the picker, set `SNAG_WATCH_WINDOW=<window id>` (ids from `--windows`). Each new screen it sees is a paid call, so add `-screenLimit 1`.
+
 ## Rules
 
 - Claude only ever reads the screenshot. Don't widen `ClaudeCLI.arguments` (tools, settings, MCP) without

@@ -6,28 +6,31 @@ struct PerchView: View {
     var state: Watcher.State
 
     static let pixel: CGFloat = 3
-    /// Room above his hat and to his right for the badge.
+    /// Room above his hat and in front of him for the badge.
     static let size = CGSize(width: CGFloat(SnailView.columns) * pixel + 26, height: CGFloat(SnailView.rows) * pixel + 10)
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.drawingToImage) private var drawingToImage
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
+        // He sits at the right-hand end of the window, so he faces left: looking at the screen he's
+        // inspecting, not off the edge of it.
+        ZStack(alignment: .bottomTrailing) {
             SnailView(pixel: Self.pixel)
+                .scaleEffect(x: -1, y: 1)
                 .saturation(isPaused ? 0.2 : 1)
                 .opacity(isPaused ? 0.6 : 1)
                 // A dark rim, so the white hat doesn't vanish against a white window behind him.
                 .shadow(color: .black.opacity(0.55), radius: 0.6)
                 .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
-                .padding(.leading, 4)
+                .padding(.trailing, 4)
             badge
                 .frame(width: 24, height: 24)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .transition(.opacity)
         }
         // Pinned to the bottom, so his foot is on the edge whether or not there is a badge.
-        .frame(width: Self.size.width, height: Self.size.height, alignment: .bottomLeading)
+        .frame(width: Self.size.width, height: Self.size.height, alignment: .bottomTrailing)
         .animation(.easeOut(duration: 0.3), value: state)
     }
 

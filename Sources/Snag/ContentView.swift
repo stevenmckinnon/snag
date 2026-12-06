@@ -8,6 +8,7 @@ struct ContentView: View {
     @State private var dropTargeted = false
     @State private var capturingWeb = false
     @State private var pickingWindow = false
+    @Environment(\.openWindow) private var openWindow
 
     init(model: AppModel) {
         self.model = model
@@ -53,6 +54,7 @@ struct ContentView: View {
             }, dismiss: { pickingWindow = false })
         }
         .frame(minWidth: 1020, minHeight: 640)
+        .onAppear { model.reopenWindow = { openWindow(id: "main") } }
     }
 
     /// Everything dropped at once is added together, in the order it was dragged, so duplicates across
