@@ -33,6 +33,8 @@ enum Launcher {
                 if open.terminationStatus == 0 { return }
             }
         }
+        // Settings from before the bundle identifier changed (0.3.0), once.
+        SettingsCarryOver.run(bundleID: Bundle.main.bundleIdentifier)
         SnagApp.main()
     }
 }
@@ -51,6 +53,7 @@ struct SnagApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
+            CommandGroup(after: .appInfo) { UpdateCommands(updater: .shared) }
             CommandGroup(replacing: .newItem) {
                 Button("Add Screenshots…") { model.choose() }.keyboardShortcut("o")
                 Button("Capture Running Simulators") { model.captureSimulators() }.keyboardShortcut("k")
@@ -79,6 +82,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // So it gets a Dock icon and a front window when run with `swift run`, not only from the bundle.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        // Only does anything in a released copy (UpdatePolicy).
+        Updater.shared.start()
     }
 
     /// Set by the model: true while he's watching a window from his perch.

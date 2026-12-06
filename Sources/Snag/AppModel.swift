@@ -80,7 +80,14 @@ final class AppModel: ObservableObject {
             watchRequests()
         }
         // Closing the window while he's watching leaves him on his perch; otherwise it quits Snag.
-        if restore { AppDelegate.isWatching = { [weak self] in self?.watcher.window != nil } }
+        if restore {
+            AppDelegate.isWatching = { [weak self] in self?.watcher.window != nil }
+            // An update waits for an inspection that's running: each one is a paid call.
+            Updater.isBusy = { [weak self] in
+                guard let self else { return false }
+                return !self.rechecking.isEmpty || self.book.jobs.contains { $0.round.rooms.contains { $0.state == .inspecting } }
+            }
+        }
         checkSignIn()
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             // Back from signing in in Terminal: look again, and clear the message if it worked.

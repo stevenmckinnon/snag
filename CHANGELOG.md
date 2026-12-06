@@ -1,0 +1,20 @@
+# Changelog
+
+All notable changes to Snag. Versions follow `VERSION`. Release builds use the version as the build number too (Sparkle compares it); copies built from source use the commit count. What people see in the update window is in `release-notes/`.
+
+## Unreleased
+
+- New: updates. A released copy checks once a day and offers a newer version (Snag › Check for Updates…; Settings › General turns the daily check off). Updates are signed, and one that isn't is refused. A copy built from source never checks.
+- New: house rules. A job can say what is deliberate on that app, one line each; he is told on every inspection of that job, and a connected agent sees them with the snags. Import from a design document copies what matters in for you to check.
+- New: an agent can have him inspect what a running simulator is showing (`inspect_simulator`) and check a fix on that screen (`look_again` with the screen's id). The agent drives; he only looks.
+- New: "Agree with all" rules "Not a snag" on every snag an agent has queried on a job.
+- New: the open job in the sidebar folds away.
+- Fixed: Snag opened by a coding agent was closed when that agent's session ended. It now starts outside the session.
+- Changed: the bundle identifier is `uk.co.stevenmckinnon.snag` (was `com.stevemckinnon.snag`). Your jobs, screenshots and rulings are untouched and your settings are carried across on first launch. macOS asks for the Screen Recording permission once more, and sites you signed in to need signing in again: both are tied to the identifier.
+- Changed: releases are universal (Apple silicon and Intel).
+- Added: LICENSE (MIT), PRIVACY.md, SECURITY.md.
+- For developers: Sparkle 2.10.1 behind `SnagUpdates` (a library loaded at run time), `UpdatePolicy`, `SettingsCarryOver`, `Updater`; `scripts/build-app.sh --release`, `scripts/sign-app.sh`; `scripts/release.sh` now also notarises the app itself, signs the image for Sparkle and writes the appcast entry, and still publishes nothing.
+
+## 0.2.0
+
+- The first version with jobs, the walk-round, web capture, watching a window, the MCP server for agents, rulings and the scorecard. Not released publicly.

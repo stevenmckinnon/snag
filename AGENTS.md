@@ -1,6 +1,9 @@
 # Working on Snag
 
-Native macOS app, SwiftUI, SwiftPM, macOS 14+. No third-party dependencies.
+Native macOS app, SwiftUI, SwiftPM, macOS 14+. One third-party dependency, Sparkle (in-app updates), kept
+out of the app binary: `Sources/SnagUpdates` wraps it in a library that `Updater.swift` loads at run time,
+and only when `UpdatePolicy` says this is a released, installed copy. Don't import Sparkle anywhere else,
+and don't add another dependency without the owner saying so.
 
 - `Sources/SnagCore`: logic only (models, prompts, the Claude Code call, re-check, scorecard, sitemap,
   change detection, stores, hand-over). No SwiftUI. Everything here is tested; add a test with any change.
@@ -54,5 +57,10 @@ Native macOS app, SwiftUI, SwiftPM, macOS 14+. No third-party dependencies.
   switches the relaunch off.
 - The owner's screenshots, scorecard cases and jobs (`jobs.json`) live in `~/Library/Application Support/Snag`,
   never in the repository.
+- Releases: `VERSION`, `release-notes/<version>.md` (what people read in the update window, in his voice),
+  `CHANGELOG.md` (add to "Unreleased" with any change someone would notice), `appcast.xml` (written by
+  `scripts/release.sh`, never by hand). The Sparkle private key lives in the owner's Keychain (account
+  "snag") and nowhere else: never export it, print it or put it in the repository. Anything that changes
+  what Snag captures, keeps or sends needs PRIVACY.md changing with it.
 - Nothing is committed, pushed or released without the owner's yes.
 - The inspector's voice is dry and brief (`SnailLines`). Interface copy is plain: say what happens.

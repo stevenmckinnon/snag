@@ -1,41 +1,127 @@
 #!/bin/bash
-# Makes dist/Snag-<version>.dmg: a Developer ID signed, notarised, stapled disk image that opens
-# cleanly on another Mac. It uploads the image to Apple to be notarised and publishes nothing.
+# Makes a release ready to publish, and publishes nothing:
+#   dist/Snag-<version>.dmg   universal, Developer ID signed, notarised and stapled (app and image)
+#   appcast.xml               a new entry for it, signed with the Sparkle key, release notes included
+#   CHANGELOG.md              "Unreleased" becomes this version
+# The last two are left as changes in your working tree. What to run to publish is printed at the
+# end; nothing is committed, tagged, pushed or uploaded to GitHub here. (The app and the image are
+# uploaded to Apple, to be notarised.)
 #
-# Needs a notary profile in your keychain, made once with:
-#   xcrun notarytool store-credentials snag-notary --apple-id YOU@EXAMPLE.COM --team-id TEAMID
-# Any profile for the same team works: NOTARY_PROFILE=name scripts/release.sh
-# The version comes from a VERSION file (0.2.0 without one).
+# Needs, once:
+#   - a notary profile in your keychain:
+#       xcrun notarytool store-credentials snag-notary --apple-id YOU@EXAMPLE.COM --team-id TEAMID
+#     Any profile for the same team works: NOTARY_PROFILE=name scripts/release.sh
+#   - the Sparkle signing key (Keychain account "snag") and its public half in the repository:
+#       swift package resolve
+#       .build/artifacts/sparkle/Sparkle/bin/generate_keys --account snag
+#       .build/artifacts/sparkle/Sparkle/bin/generate_keys --account snag -p > Resources/sparkle-public-key.txt
+#     Back the private key up somewhere safe and offline (generate_keys --account snag -x <file>):
+#     without it, no copy already out there can ever be updated.
+# Needs each time: VERSION raised, and release-notes/<version>.md (what people read in the update window).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 PROFILE="${NOTARY_PROFILE:-snag-notary}"
-VERSION="$(cat VERSION 2>/dev/null || echo 0.2.0)"
+VERSION="$(tr -d '[:space:]' < VERSION)"
+REPO="stevenmckinnon/snag"
+ACCOUNT="snag"
 APP="build/Snag.app"
 DMG="dist/Snag-$VERSION.dmg"
+NOTES="release-notes/$VERSION.md"
+KEY_FILE="Resources/sparkle-public-key.txt"
+SPARKLE_BIN=".build/artifacts/sparkle/Sparkle/bin"
+fail() { echo "release: $*" >&2; exit 1; }
+
+# Checks, before anything slow.
+[[ -s "$NOTES" ]] || fail "$NOTES is missing"
+[[ -s "$KEY_FILE" ]] || fail "$KEY_FILE is missing: a release without it could never update itself (see the top of this script)"
+grep -qF "<sparkle:shortVersionString>$VERSION<" appcast.xml && fail "appcast.xml already has $VERSION; raise VERSION"
+swift package resolve >/dev/null
+[[ -x "$SPARKLE_BIN/sign_update" && -x "$SPARKLE_BIN/generate_keys" ]] || fail "Sparkle's tools aren't in $SPARKLE_BIN"
+[[ "$("$SPARKLE_BIN/generate_keys" --account "$ACCOUNT" -p 2>/dev/null || true)" == "$(tr -d '[:space:]' < "$KEY_FILE")" ]] \
+  || fail "the Sparkle key in the Keychain (account '$ACCOUNT') doesn't match $KEY_FILE"
 
 swift test 2>&1 | tail -1
-./scripts/build-app.sh
+./scripts/build-app.sh --release
 
+pb() { /usr/libexec/PlistBuddy -c "Print :$1" "$APP/Contents/Info.plist"; }
 codesign --verify --deep --strict "$APP"
-DETAILS="$(codesign -dv "$APP" 2>&1)"
-[[ "$DETAILS" == *"Developer ID Application"* || "$(codesign -dvv "$APP" 2>&1)" == *"Developer ID Application"* ]] \
-  || { echo "Not signed with a Developer ID, so it can't be notarised." >&2; exit 1; }
-[[ "$DETAILS" == *"(runtime)"* ]] || { echo "Hardened runtime is missing." >&2; exit 1; }
-IDENTITY="$(codesign -dvv "$APP" 2>&1 | sed -n 's/^Authority=\(Developer ID Application: .*\)$/\1/p' | head -1)"
+SIGNED="$(codesign -dvv "$APP" 2>&1)"
+[[ "$SIGNED" == *"Developer ID Application"* ]] || fail "not signed with a Developer ID, so it can't be notarised"
+[[ "$SIGNED" == *"(runtime)"* ]] || fail "hardened runtime is missing"
+[[ "$(pb CFBundleShortVersionString)" == "$VERSION" && "$(pb CFBundleVersion)" == "$VERSION" ]] || fail "the bundle's version isn't $VERSION"
+[[ "$(pb SUPublicEDKey)" == "$(tr -d '[:space:]' < "$KEY_FILE")" ]] || fail "SUPublicEDKey doesn't match $KEY_FILE"
+[[ "$(otool -L "$APP/Contents/MacOS/Snag")" != *Sparkle* ]] || fail "the app binary links Sparkle (it must only load it at run time)"
+[[ "$(lipo -archs "$APP/Contents/MacOS/Snag")" == *x86_64* && "$(lipo -archs "$APP/Contents/MacOS/Snag")" == *arm64* ]] || fail "not a universal build"
+IDENTITY="$(sed -n 's/^Authority=\(Developer ID Application: .*\)$/\1/p' <<<"$SIGNED" | head -1)"
 
-# A plain image: the app beside a shortcut to Applications.
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
-cp -R "$APP" "$STAGE/Snag.app"
-ln -s /Applications "$STAGE/Applications"
+
+# The app first, so its own ticket is stapled to it: a copy dragged out of the image then opens
+# on a Mac that's offline.
+echo "Sending the app to Apple to be notarised (profile: $PROFILE)…"
+ditto -c -k --keepParent "$APP" "$STAGE/Snag.zip"
+xcrun notarytool submit "$STAGE/Snag.zip" --keychain-profile "$PROFILE" --wait
+xcrun stapler staple "$APP"
+
+# A plain image: the app beside a shortcut to Applications.
+mkdir "$STAGE/image"
+cp -R "$APP" "$STAGE/image/Snag.app"
+ln -s /Applications "$STAGE/image/Applications"
 mkdir -p dist
 rm -f "$DMG"
-hdiutil create -volname "Snag" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+hdiutil create -volname "Snag" -srcfolder "$STAGE/image" -ov -format UDZO "$DMG" >/dev/null
 codesign --force --sign "$IDENTITY" --timestamp "$DMG"
-
-echo "Sending $DMG to Apple to be notarised (profile: $PROFILE)…"
+echo "Sending $DMG to Apple to be notarised…"
 xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait
 xcrun stapler staple "$DMG"
 spctl --assess --type open --context context:primary-signature -v "$DMG"
-echo "Made $DMG"
+
+# Signed for Sparkle (sign_update is the only tool that touches the private key; macOS may ask for
+# your login password the first time), then the appcast entry, newest first.
+EDSIG="$("$SPARKLE_BIN/sign_update" --account "$ACCOUNT" -p "$DMG")"
+"$SPARKLE_BIN/sign_update" --account "$ACCOUNT" --verify "$DMG" "$EDSIG" >/dev/null || fail "the Sparkle signature didn't verify"
+python3 - appcast.xml "$VERSION" "$(pb LSMinimumSystemVersion)" "$(stat -f %z "$DMG")" "$EDSIG" "$NOTES" "$REPO" CHANGELOG.md <<'PY'
+import sys, datetime, xml.etree.ElementTree as ET
+path, version, minos, size, sig, notes, repo, changelog = sys.argv[1:9]
+notes_text = open(notes).read().strip()
+assert "]]>" not in notes_text, "release notes can't contain ]]>"
+date = datetime.datetime.now(datetime.timezone.utc)
+item = f"""        <item>
+            <title>{version}</title>
+            <pubDate>{date.strftime('%a, %d %b %Y %H:%M:%S GMT')}</pubDate>
+            <link>https://github.com/{repo}/releases/tag/v{version}</link>
+            <sparkle:version>{version}</sparkle:version>
+            <sparkle:shortVersionString>{version}</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>{minos}</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[{notes_text}
+]]></description>
+            <enclosure url="https://github.com/{repo}/releases/download/v{version}/Snag-{version}.dmg" length="{size}" type="application/octet-stream" sparkle:edSignature="{sig}"/>
+        </item>
+"""
+text = open(path).read()
+marker = "        <title>Snag</title>\n"
+assert marker in text, "appcast.xml has no <title>Snag</title> line"
+text = text.replace(marker, marker + item, 1)
+ns = {"sparkle": "http://www.andymatuschak.org/xml-namespaces/sparkle"}
+first = ET.fromstring(text).find("channel/item")
+assert first.findtext("sparkle:shortVersionString", namespaces=ns) == version
+open(path, "w").write(text)
+
+log = open(changelog).read()
+heading = "## Unreleased\n"
+if heading in log:
+    log = log.replace(heading, f"{heading}\n## {version} ({date.strftime('%Y-%m-%d')})\n", 1)
+    open(changelog, "w").write(log)
+PY
+
+cat <<DONE
+
+Made $DMG, and added $VERSION to appcast.xml and CHANGELOG.md. Nothing is published.
+To publish, in this order (the appcast goes live with the push to main, so the image must be up first):
+  git add VERSION appcast.xml CHANGELOG.md $NOTES && git commit -m "Release $VERSION"
+  git tag -a v$VERSION -m "Snag $VERSION" && git push origin v$VERSION
+  gh release create v$VERSION "$DMG" --repo $REPO --title "Snag $VERSION" --notes-file $NOTES --verify-tag
+  git push origin main
+DONE

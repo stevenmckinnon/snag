@@ -11,6 +11,7 @@ struct SettingsView: View {
     @AppStorage("agentSetUp") private var agentSetUp = false
     @AppStorage("agentsMayInspect") private var agentsMayInspect = true
     @AppStorage("agentScreenLimit") private var agentScreenLimit = AgentWork.defaultLimit
+    @ObservedObject private var updater = Updater.shared
     @State private var copiedSetup: String?
     @State private var taste = ""
     @State private var savedTaste = ""
@@ -69,6 +70,18 @@ struct SettingsView: View {
                 }
             }
             Text("Agents are told this is where the job's code is, and \"Hand to Claude Code\" opens Terminal here. Every job has its own.")
+                .font(.callout).foregroundStyle(.secondary)
+
+            if updater.isAvailable {
+                Toggle("Check for updates automatically", isOn: Binding(get: { updater.automaticallyChecks },
+                                                                        set: { updater.setAutomaticallyChecks($0) }))
+            }
+            LabeledContent(Updater.versionText) {
+                if updater.isAvailable {
+                    Button("Check Now…") { updater.checkNow() }.disabled(!updater.canCheck)
+                }
+            }
+            Text(updater.statusLine)
                 .font(.callout).foregroundStyle(.secondary)
         }
         .formStyle(.grouped)

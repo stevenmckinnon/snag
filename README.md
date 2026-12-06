@@ -4,7 +4,8 @@ A Mac app with a snail in a site hat who inspects your app's screens. Show him r
 on everything he'd send back and writes you a snag list. You decide what's a real snag, hand the rest to
 whoever's fixing, and sign the screen off.
 
-Working name. Version 0.2.
+Free and open source (MIT). macOS 14 or later, and [Claude Code](https://claude.com/claude-code) installed and signed in:
+every inspection is a Claude Code call on your own account. [PRIVACY.md](PRIVACY.md) says what leaves your Mac.
 
 ## First visit
 
@@ -176,8 +177,21 @@ swift test                 # the logic
 swift run Snag             # run from source
 scripts/build-app.sh       # build/Snag.app, with its icon, signed with your Developer ID if you have one
 scripts/install.sh         # builds it, puts it in /Applications and points Claude Code's snag entry there
-scripts/release.sh         # dist/Snag-<version>.dmg: signed, notarised by Apple and stapled
+scripts/release.sh         # dist/Snag-<version>.dmg (universal, signed, notarised, stapled) and its appcast entry
 ```
+
+`scripts/release.sh` publishes nothing: it leaves the image in `dist/`, the new entry in `appcast.xml` and
+the changelog as changes for you to commit, and prints the commands that publish. What it needs is at the
+top of the script.
+
+### Updates
+
+A released copy checks `appcast.xml` on GitHub once a day through [Sparkle](https://sparkle-project.org),
+the one third-party dependency, and offers a newer version when there is one (Snag › Check for Updates…,
+Settings › General). Updates are signed with the project's EdDSA key; its public half is
+`Resources/sparkle-public-key.txt`. Sparkle sits in its own library (`SnagUpdates`) that only a released,
+installed copy loads: a copy you build yourself, a test launch, `Snag --mcp` and every developer command
+never load it (`UpdatePolicy`).
 
 A test launch that leaves your own walk-round, lists, sign-ins and settings alone: point
 `SNAG_SUPPORT_DIR` at a scratch folder and pass settings as arguments, which last for that launch only.
