@@ -24,6 +24,15 @@ enum Launcher {
         if DevWeb.runIfAsked(CommandLine.arguments) { return }
         // `Snag --windows`, `--watch <id>`, `--perch-render out.png`: follow-me, from the terminal.
         if DevWatch.runIfAsked(CommandLine.arguments) { return }
+        // Started inside a coding agent's session: hand over to a clean copy that will outlive it.
+        if AgentSession.shouldRelaunch(environment: ProcessInfo.processInfo.environment, arguments: CommandLine.arguments,
+                                       bundlePath: Bundle.main.bundlePath) {
+            let open = AgentSession.opening(Bundle.main.bundlePath, relaunch: true)
+            if (try? open.run()) != nil {
+                open.waitUntilExit()
+                if open.terminationStatus == 0 { return }
+            }
+        }
         SnagApp.main()
     }
 }
@@ -197,12 +206,9 @@ enum AgentStdio {
         // it isn't answering. Not in a test launch, which keeps its data elsewhere and runs its own.
         let bundle = Bundle.main.bundlePath
         if bundle.hasSuffix(".app"), !AppFolders.isOverridden {
-            server.wake = {
-                let open = Process()
-                open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-                open.arguments = ["-g", bundle]
-                try? open.run()
-            }
+            // With a clean environment: the app must not look like part of this agent's session,
+            // or the agent's host kills it when the session ends.
+            server.wake = { try? AgentSession.opening(bundle).run() }
         }
         while let line = readLine(strippingNewline: true) {
             guard !line.trimmingCharacters(in: .whitespaces).isEmpty, let reply = server.handle(line: line) else { continue }

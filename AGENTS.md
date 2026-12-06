@@ -46,6 +46,12 @@ Native macOS app, SwiftUI, SwiftPM, macOS 14+. No third-party dependencies.
   again unasked: don't make Snag follow a file, and don't give the MCP server a way to set them, since
   an agent that can write them can excuse its own faults. They can hide real faults too:
   `Snag --rulings --run --house` is the check, and it costs money, so ask.
+- Snag must never run inside a coding agent's session. An app started with `open` inherits the caller's
+  environment, and T3 Code force-kills every process carrying its session's variables when the session
+  ends (seen in the system log: "exited due to SIGKILL | sent by T3 Code"). So the server wakes the app
+  with an empty environment and the app relaunches itself clean if it finds agent markers
+  (`AgentSession`). Keep both. To try the app from an agent's shell, use `SNAG_SUPPORT_DIR`, which
+  switches the relaunch off.
 - The owner's screenshots, scorecard cases and jobs (`jobs.json`) live in `~/Library/Application Support/Snag`,
   never in the repository.
 - Nothing is committed, pushed or released without the owner's yes.

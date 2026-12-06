@@ -234,6 +234,36 @@ public enum Dismissals {
     }
 }
 
+/// An app opened with `open` inherits the environment of whoever ran it. Opened from a coding agent's
+/// session (by `Snag --mcp` waking the app, or by the agent itself), Snag carries that session's
+/// markers, and the agent's host force-kills everything carrying them when the session ends: T3 Code
+/// did exactly that to a running Snag, mid-round. So Snag is always started with a clean environment.
+public enum AgentSession {
+    static let prefixes = ["T3CODE_", "CLAUDE_CODE_", "CLAUDECODE", "CLAUDE_AGENT_", "ORCA_", "CODEX_", "AI_AGENT"]
+    /// Passed to the clean copy so it never relaunches again, whatever it finds.
+    public static let relaunchedFlag = "-relaunchedClean"
+
+    public static func isMarked(_ environment: [String: String]) -> Bool {
+        environment.keys.contains { key in prefixes.contains { key.hasPrefix($0) } }
+    }
+
+    /// True for the app itself (not `--mcp` or a command-line run, not a test launch) started inside
+    /// an agent's session: it should start a clean copy of itself and go.
+    public static func shouldRelaunch(environment: [String: String], arguments: [String], bundlePath: String) -> Bool {
+        bundlePath.hasSuffix(".app") && arguments.count <= 1 && isMarked(environment)
+            && environment[AppFolders.overrideVariable] == nil
+    }
+
+    /// How to open the app so it belongs to nobody's session: `open` run with an empty environment.
+    public static func opening(_ bundlePath: String, relaunch: Bool = false) -> Process {
+        let open = Process()
+        open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        open.arguments = relaunch ? ["-n", bundlePath, "--args", relaunchedFlag, "YES"] : ["-g", bundlePath]
+        open.environment = [:]
+        return open
+    }
+}
+
 public enum AppFolders {
     /// Set this to a folder to keep a test launch's walk-round, "not a snag" list, taste, captures and
     /// hand-over there instead of in the owner's Application Support:
