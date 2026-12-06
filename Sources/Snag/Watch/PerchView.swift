@@ -1,4 +1,5 @@
 import SwiftUI
+import SnagCore
 
 /// The snail on the watched window's top edge, with a small badge for what he's up to.
 /// No speech here: he's on someone else's window, so he keeps quiet.
@@ -16,7 +17,7 @@ struct PerchView: View {
         // He sits at the right-hand end of the window, so he faces left: looking at the screen he's
         // inspecting, not off the edge of it.
         ZStack(alignment: .bottomTrailing) {
-            SnailView(pixel: Self.pixel)
+            SnailView(pixel: Self.pixel, mood: mood)
                 .scaleEffect(x: -1, y: 1)
                 .saturation(isPaused ? 0.2 : 1)
                 .opacity(isPaused ? 0.6 : 1)
@@ -32,6 +33,17 @@ struct PerchView: View {
         // Pinned to the bottom, so his foot is on the edge whether or not there is a badge.
         .frame(width: Self.size.width, height: Self.size.height, alignment: .bottomTrailing)
         .animation(.easeOut(duration: 0.3), value: state)
+    }
+
+    /// He acts out what the badge says.
+    private var mood: SnailMood {
+        switch state {
+        case .watching: .idle
+        case .looking: .looking
+        case .found: .found
+        case .clean: .pleased
+        case .paused: .dozing
+        }
     }
 
     private var isPaused: Bool {

@@ -8,7 +8,7 @@ struct AppIconView: View {
     var body: some View {
         ZStack {
             BlueprintBackground()
-            SnailView(pixel: 32)
+            SnailView(pixel: 32, animated: false)
                 .offset(x: -8, y: 22)
         }
         .frame(width: 824, height: 824)

@@ -64,3 +64,7 @@ and don't add another dependency without the owner saying so.
   what Snag captures, keeps or sends needs PRIVACY.md changing with it.
 - Nothing is committed, pushed or released without the owner's yes.
 - The inspector's voice is dry and brief (`SnailLines`). Interface copy is plain: say what happens.
+- He is drawn from `SnailSprite` (SnagCore): one grid per mood and step, eight steps a second, still under
+  Reduce Motion. The site has its own copy in `site/src/snail.ts`. Change both together, then run
+  `SNAIL_DUMP=<file> swift test --filter SnailSpriteTests` and
+  `node --experimental-strip-types site/scripts/check-snail.mjs <file>`.

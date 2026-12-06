@@ -111,7 +111,9 @@ struct HeaderBar: View {
     var body: some View {
         // He walks along the header's bottom line; everything else hangs level with the window's buttons.
         HStack(alignment: .bottom, spacing: 14) {
-            BobbingSnail(busy: model.round.isInspecting || !model.rechecking.isEmpty)
+            HeaderSnail(busy: model.round.isInspecting || !model.rechecking.isEmpty,
+                        open: model.round.openCount, failed: model.round.failedCount > 0 || model.problem != nil,
+                        signedOff: model.signedOff, says: model.says)
             SpeechBubble(text: model.problem ?? model.notice ?? model.says, isProblem: model.problem != nil,
                          dismiss: model.problem != nil || model.notice != nil ? { model.dismissMessage() } : nil)
                 .padding(.bottom, 10)
@@ -195,20 +197,55 @@ struct HeaderBar: View {
     private var isPaused: Bool { pauseReason != nil }
 }
 
-/// The snail, nodding along while he's busy. Still when Reduce Motion is on.
-struct BobbingSnail: View {
+/// The snail in the header, acting out what's going on: inspecting, pleased with a clean round, caught
+/// out by a poke, nodding off when nothing has happened for a while. Still when Reduce Motion is on.
+struct HeaderSnail: View {
     var busy: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.drawingToImage) private var drawingToImage
+    var open: Int
+    /// A look that went wrong is nothing to be pleased about.
+    var failed: Bool
+    var signedOff: Bool
+    var says: String
+
+    /// A mood that lasts a moment and then gives way to the standing one.
+    @State private var passing: SnailMood?
+    @State private var dozing = false
+    @State private var change = 0
+
+    private var mood: SnailMood {
+        if busy { return .looking }
+        if let passing { return passing }
+        if dozing { return .dozing }
+        return signedOff ? .pleased : .idle
+    }
 
     var body: some View {
-        if busy && !reduceMotion && !drawingToImage {
-            TimelineView(.periodic(from: .now, by: 0.45)) { context in
-                let up = Int(context.date.timeIntervalSinceReferenceDate / 0.45) % 2 == 0
-                SnailView(pixel: 3).offset(y: up ? -3 : 0)
+        SnailView(pixel: 3, mood: mood)
+            .contentShape(Rectangle())
+            .onTapGesture { pass(.hiding, for: 1.4) }
+            .onChange(of: busy) { _, busy in
+                // He's just finished a look: say so with his whole body.
+                if !busy, open > 0 { pass(.found, for: 2.5) } else if !busy, !failed { pass(.pleased, for: 2.5) }
             }
-        } else {
-            SnailView(pixel: 3)
+            .onChange(of: says) { _, _ in stir() }
+            .task(id: change) {
+                // Nothing said or done for a minute and a half: he nods off until something is.
+                try? await Task.sleep(for: .seconds(90))
+                if !Task.isCancelled { dozing = true }
+            }
+    }
+
+    private func stir() {
+        dozing = false
+        change += 1
+    }
+
+    private func pass(_ mood: SnailMood, for seconds: Double) {
+        stir()
+        passing = mood
+        Task {
+            try? await Task.sleep(for: .seconds(seconds))
+            if passing == mood { passing = nil }
         }
     }
 }

@@ -1,26 +1,18 @@
 import SwiftUI
+import SnagCore
 
 /// The inspector: a snail in a white site hat, clipboard in tow. Slow, thorough, misses nothing.
 /// Drawn from a character grid so he stays crisp at any size.
 struct SnailView: View {
     var pixel: CGFloat = 4
+    var mood: SnailMood = .idle
+    /// False for a single frame that never moves (the app icon).
+    var animated = true
 
-    private static let art: [String] = [
-        "..............WWWW....",
-        ".............WWWWWW...",
-        "............wwwwwwww..",
-        ".....SSSSS....BBBB....",
-        "...SSSSSSSSS..BKBK....",
-        "..SSSssssSSSS.BBBB....",
-        ".SSSsSSSSsSSS.BBBB....",
-        ".SSsSSssSSsSS.BBB..CCC",
-        ".SSsSsSSsSsSSBBBB.cCCC",
-        ".SSsSSssSSsSSBBBB..CRC",
-        ".SSSsSSSSsSSBBBBB..CCC",
-        "..SSSssssSSBBBBBB.....",
-        "bBBBBBBBBBBBBBBBb.....",
-        ".bbbbbbbbbbbbbbb......",
-    ]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.drawingToImage) private var drawingToImage
+    /// When this mood began: his frames count from here, so each mood starts at its beginning.
+    @State private var began = Date()
 
     private static let palette: [Character: Color] = [
         "S": Color(red: 0.80, green: 0.50, blue: 0.24),
@@ -33,14 +25,33 @@ struct SnailView: View {
         "C": Color(red: 0.97, green: 0.95, blue: 0.90),
         "c": Color(red: 0.60, green: 0.62, blue: 0.68),
         "R": Theme.major,
+        "G": Theme.cleanOnBlueprint,
+        "Z": Theme.chalk,
     ]
 
-    static var columns: Int { art.map(\.count).max() ?? 0 }
-    static var rows: Int { art.count }
+    static var columns: Int { SnailSprite.columns }
+    static var rows: Int { SnailSprite.rows }
 
     var body: some View {
+        Group {
+            if !animated {
+                sprite(SnailSprite.frame(.idle, tick: 0))
+            } else if reduceMotion || drawingToImage {
+                sprite(SnailSprite.frame(mood, tick: SnailSprite.stillTick))
+            } else {
+                // Stepped like an old game sprite: eight frames a second.
+                TimelineView(.periodic(from: began, by: 1.0 / Double(SnailSprite.framesPerSecond))) { context in
+                    sprite(SnailSprite.frame(mood, tick: Int(context.date.timeIntervalSince(began) * Double(SnailSprite.framesPerSecond))))
+                }
+            }
+        }
+        .onChange(of: mood) { _, _ in began = Date() }
+        .accessibilityHidden(true)
+    }
+
+    private func sprite(_ art: [String]) -> some View {
         Canvas { context, _ in
-            for (row, line) in Self.art.enumerated() {
+            for (row, line) in art.enumerated() {
                 for (column, character) in line.enumerated() {
                     guard let colour = Self.palette[character] else { continue }
                     let rect = CGRect(x: CGFloat(column) * pixel, y: CGFloat(row) * pixel, width: pixel, height: pixel)
@@ -49,7 +60,6 @@ struct SnailView: View {
             }
         }
         .frame(width: CGFloat(Self.columns) * pixel, height: CGFloat(Self.rows) * pixel)
-        .accessibilityHidden(true)
     }
 }
 

@@ -400,15 +400,6 @@ private struct CaptureTrack: View {
         .accessibilityLabel(text)
     }
 
-    /// He nods as he goes. Still when Reduce Motion is on.
-    @ViewBuilder private var crawler: some View {
-        if reduceMotion || drawingToImage {
-            SnailView(pixel: pixel)
-        } else {
-            TimelineView(.periodic(from: .now, by: 0.4)) { context in
-                let up = Int(context.date.timeIntervalSinceReferenceDate / 0.4) % 2 == 0
-                SnailView(pixel: pixel).offset(y: up ? -2 : 0)
-            }
-        }
-    }
+    /// He inches along as he goes. Still when Reduce Motion is on.
+    private var crawler: some View { SnailView(pixel: pixel, mood: .walking) }
 }

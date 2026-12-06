@@ -9,10 +9,12 @@ All notable changes to Snag. Versions follow `VERSION`. Release builds use the v
 - New: an agent can have him inspect what a running simulator is showing (`inspect_simulator`) and check a fix on that screen (`look_again` with the screen's id). The agent drives; he only looks.
 - New: "Agree with all" rules "Not a snag" on every snag an agent has queried on a job.
 - New: the open job in the sidebar folds away.
+- New: he moves. He blinks and glances back while he waits, writes on his clipboard while he inspects, flags what he finds, ticks off a clean round, nods off when nothing has happened for a while, and ducks under his hat if you click him. He keeps still when Reduce Motion is on.
 - Fixed: Snag opened by a coding agent was closed when that agent's session ended. It now starts outside the session.
 - Changed: the bundle identifier is `uk.co.stevenmckinnon.snag` (was `com.stevemckinnon.snag`). Your jobs, screenshots and rulings are untouched and your settings are carried across on first launch. macOS asks for the Screen Recording permission once more, and sites you signed in to need signing in again: both are tied to the identifier.
 - Changed: releases are universal (Apple silicon and Intel).
 - Added: LICENSE (MIT), PRIVACY.md, SECURITY.md.
+- For developers: `SnailSprite` and `SnailMood` (SnagCore) hold his frames; the site keeps its own copy in `site/src/snail.ts`, checked with `site/scripts/check-snail.mjs`.
 - For developers: Sparkle 2.10.1 behind `SnagUpdates` (a library loaded at run time), `UpdatePolicy`, `SettingsCarryOver`, `Updater`; `scripts/build-app.sh --release`, `scripts/sign-app.sh`; `scripts/release.sh` now also notarises the app itself, signs the image for Sparkle and writes the appcast entry, and still publishes nothing.
 
 ## 0.2.0
