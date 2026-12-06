@@ -392,7 +392,7 @@ final class AppModel: ObservableObject {
     /// Read afresh for every screen, so a change in Settings counts from the next screen he starts on.
     /// He is reminded only of what was dismissed on the job the screen is on.
     private func currentRubric(job: Job.ID) -> Rubric {
-        Rubric(taste: taste.load(), notSnags: notSnags.lines(forJob: job))
+        Rubric(taste: taste.load(), notSnags: notSnags.lines(forJob: job), houseRules: book.job(job)?.houseRules ?? "")
     }
 
     /// The next screen nobody has started on, on any job, marked as being looked at.
@@ -1152,6 +1152,23 @@ final class AppModel: ObservableObject {
         Preferences.projectFolder = url.path
         book.setProjectFolder(url.path, for: book.openID)
         return url.path
+    }
+
+    // MARK: House rules
+
+    /// Set to show the open job's house rules for editing.
+    @Published var editingHouseRules = false
+
+    func editHouseRules() {
+        clearMessages()
+        editingHouseRules = true
+    }
+
+    /// Kept on the open job, and sent with its inspections from the next screen he starts on.
+    func saveHouseRules(_ text: String) {
+        book.setHouseRules(text, for: book.openID)
+        let count = HouseRules.lines(job.houseRules).count
+        says = count == 0 ? SnailLines.houseRulesCleared : SnailLines.houseRulesKept(count)
     }
 
     // MARK: Jobs

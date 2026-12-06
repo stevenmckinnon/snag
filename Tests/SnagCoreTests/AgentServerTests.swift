@@ -45,6 +45,17 @@ final class AgentServerTests: XCTestCase {
         ask(server, "tools/call", ["name": tool, "arguments": arguments])
     }
 
+    func testAnAgentIsToldTheJobsHouseRulesWithItsSnags() {
+        var (book, _, _) = book()
+        XCTAssertFalse(text(call(server(book), "get_snags", ["job": "Bin Man"])).contains("house rules"))
+        book.setHouseRules("- The lid is drawn off centre on purpose.", for: book.jobs.first { $0.name == "Bin Man" }!.id)
+        let told = text(call(server(book), "get_snags", ["job": "Bin Man"]))
+        XCTAssertTrue(told.contains("house rules for this job"))
+        XCTAssertTrue(told.contains("- The lid is drawn off centre on purpose."))
+        // Another job's rules are not this one's.
+        XCTAssertFalse(text(call(server(book), "get_snags", ["job": "usedashbar.com"])).contains("lid"))
+    }
+
     func testHandshakeAndToolList() {
         let server = server(book().0)
         let hello = ask(server, "initialize", ["protocolVersion": "2024-11-05", "capabilities": [:], "clientInfo": ["name": "t", "version": "1"]])

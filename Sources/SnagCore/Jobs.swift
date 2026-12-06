@@ -16,6 +16,9 @@ public struct Job: Codable, Equatable, Identifiable, Sendable {
     /// Screens he has inspected or looked at again because an agent asked, since the owner last
     /// allowed more. Each is a paid call the owner didn't press a button for, so it is capped.
     public var agentScreens: Int = 0
+    /// What the owner says about this job's design, sent with its inspections (see `HouseRules`).
+    /// Only the owner writes it: nothing an agent can reach changes it.
+    public var houseRules: String?
     public var round: WalkRound
 
     public init(id: UUID = UUID(), name: String = "", source: String? = nil, projectFolder: String? = nil,
@@ -24,7 +27,7 @@ public struct Job: Codable, Equatable, Identifiable, Sendable {
         self.localAddress = localAddress; self.round = round
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, source, projectFolder, localAddress, agentScreens, round }
+    enum CodingKeys: String, CodingKey { case id, name, source, projectFolder, localAddress, agentScreens, houseRules, round }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -34,6 +37,7 @@ public struct Job: Codable, Equatable, Identifiable, Sendable {
         projectFolder = (try? c.decodeIfPresent(String.self, forKey: .projectFolder)) ?? nil
         localAddress = (try? c.decodeIfPresent(String.self, forKey: .localAddress)) ?? nil
         agentScreens = (try? c.decodeIfPresent(Int.self, forKey: .agentScreens)) ?? 0
+        houseRules = (try? c.decodeIfPresent(String.self, forKey: .houseRules)) ?? nil
         round = (try? c.decode(WalkRound.self, forKey: .round)) ?? WalkRound()
     }
 
@@ -190,6 +194,11 @@ public struct JobBook: Codable, Equatable, Sendable {
     public mutating func setLocalAddress(_ address: String?, for id: Job.ID) {
         guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
         jobs[index].localAddress = address
+    }
+
+    public mutating func setHouseRules(_ text: String, for id: Job.ID) {
+        guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
+        jobs[index].houseRules = HouseRules.kept(text)
     }
 
     // MARK: Work an agent asked for, on a job that needn't be the open one

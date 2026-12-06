@@ -147,6 +147,8 @@ public extension Scorecard {
         public var results: [ScreenResult]
         /// True when each inspection was reminded of its job's dismissals, as a real one is.
         public var reminded: Bool?
+        /// The house rules each job's inspections were given, by job name. Nil when none were.
+        public var house: [String: String]?
     }
 
     /// What an inspection of each job would be reminded of, going by the rulings: the job's most
@@ -236,7 +238,7 @@ public extension Scorecard {
     /// real inspection is, which shows what the reminder does. The dismissals are the very ones being
     /// marked, so that says nothing about screens he hasn't seen.
     static func run(rulings: [Ruling], screens: URL, taste: String = Rubric.defaultTaste, model: String? = nil,
-                    reminded: Bool = false,
+                    reminded: Bool = false, house: [String: String] = [:],
                     progress: @escaping @Sendable (ScreenResult) -> Void = { _ in }) async -> RulingRun {
         let reminders = reminded ? Scorecard.reminders(from: rulings) : [:]
         let jobs = Dictionary(rulings.map { ($0.image, $0.job) }, uniquingKeysWith: { first, _ in first })
@@ -245,14 +247,14 @@ public extension Scorecard {
             rulings: rulings, screens: screens,
             inspect: { path in
                 let job = jobs[URL(fileURLWithPath: path).lastPathComponent] ?? ""
-                let rubric = Rubric(taste: taste, notSnags: reminders[job] ?? [])
+                let rubric = Rubric(taste: taste, notSnags: reminders[job] ?? [], houseRules: house[job] ?? "")
                 return try await ClaudeCLI.inspect(imagePath: path, rubric: rubric, model: model, job: "Scorecard")
                     .snags.map { Found(title: $0.title, detail: $0.detail, severity: $0.severity) }
             },
             judge: { said, snags in try await askJudge(said: said, snags: snags) },
             progress: progress)
         return RulingRun(startedAt: started, taste: taste, summary: summariseRulings(results), results: results,
-                         reminded: reminded)
+                         reminded: reminded, house: house.isEmpty ? nil : house)
     }
 
     static func markdown(for run: RulingRun) -> String {
@@ -260,7 +262,7 @@ public extension Scorecard {
         var lines = [
             "# Snag scorecard: your rulings",
             "",
-            "Run \(stamp(run.startedAt, "yyyy-MM-dd HH:mm")) on \(s.screens) \(s.screens == 1 ? "screen" : "screens")\(run.reminded == true ? ", each reminded of its job's dismissals" : ", with no reminder of what was dismissed").",
+            "Run \(stamp(run.startedAt, "yyyy-MM-dd HH:mm")) on \(s.screens) \(s.screens == 1 ? "screen" : "screens")\(run.reminded == true ? ", each reminded of its job's dismissals" : ", with no reminder of what was dismissed")\(run.house.map { ", with house rules for \($0.keys.sorted().joined(separator: ", "))" } ?? "").",
             "",
             "- Real faults still raised: **\(s.realRaised) of \(s.real)** (he raised these before, so a drop means a change lost something)",
             "- Faults you wrote in, now raised: **\(s.missedRaised) of \(s.missed)**",

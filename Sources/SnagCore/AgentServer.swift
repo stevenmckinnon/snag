@@ -454,6 +454,13 @@ public struct AgentServer {
         let rooms = job.round.rooms.filter { !$0.openSnags.isEmpty }
         var lines = ["# Snag list: \(JobSheet.oneLine(job.displayName))", ""]
         lines.append("Project folder: \(job.projectFolder ?? "not chosen in Snag").")
+        let house = HouseRules.lines(job.houseRules)
+        if !house.isEmpty {
+            lines.append("")
+            lines.append("The owner's house rules for this job (what is deliberate, and how it is meant to look). The inspector goes by these; don't change the code against them:")
+            lines += house.map { "- \($0)" }
+            lines.append("")
+        }
         guard rooms.contains(where: { $0.openSnags.contains(where: \.isUntouched) }) else {
             let count = Self.counts(job)
             lines.append(count.claimed + count.queried == 0 ? "No open snags."

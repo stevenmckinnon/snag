@@ -136,6 +136,8 @@ enum DevInspect {
     static func runIfAsked(_ arguments: [String]) -> Bool {
         guard let flag = arguments.firstIndex(of: "--inspect"), arguments.count > flag + 1 else { return false }
         // An empty argument would mean "this folder", and every image under it would be a paid call.
+        // `--house file.md` before `--inspect` gives the inspection those house rules, as a job's would be.
+        let house = arguments.firstIndex(of: "--house").flatMap { $0 + 1 < flag ? try? String(contentsOfFile: arguments[$0 + 1], encoding: .utf8) : nil } ?? ""
         let urls = arguments.dropFirst(flag + 1).filter { !$0.isEmpty }.map { URL(fileURLWithPath: $0) }
         let images = ImageFiles.collect(from: Array(urls))
         guard !images.isEmpty, images.count <= 10 else {
@@ -145,7 +147,7 @@ enum DevInspect {
         let done = DispatchSemaphore(value: 0)
         Task.detached {
             var round = WalkRound(rooms: images.map { Room(imagePath: $0.path) })
-            let rubric = Rubric()
+            let rubric = Rubric(houseRules: house)
             for index in round.rooms.indices {
                 do {
                     round.rooms[index].take(try await ClaudeCLI.inspect(imagePath: round.rooms[index].imagePath, rubric: rubric))

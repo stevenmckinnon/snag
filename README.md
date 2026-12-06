@@ -82,6 +82,8 @@ Snag --rulings                 # what's kept and what a run would cost (free)
 Snag --rulings --run           # one inspection a screen, one judge call a ruling
 Snag --rulings --run --taste new-rules.md --model sonnet
 Snag --rulings --run --reminded   # each inspection reminded of its job's dismissals, as a real one is
+Snag --rulings --run --house      # each job's inspections given its saved house rules
+Snag --rulings --run --house try.md   # or a file of rules to try before saving them
 ```
 
 A run reports three numbers: real faults still raised (a drop means the change lost something), faults
@@ -142,6 +144,20 @@ and your settings and hooks are ignored. The exact flags are at the top of
 call after three minutes.
 
 What counts as a snag is in Settings › What's a snag (the built-in list is `Rubric.defaultTaste`).
+
+### House rules
+
+He only sees the screen, so he can't tell a deliberate choice from a fault. A job's **house rules** say
+what is meant on that app: right-click the job (or its ••• button) › **House rules…**, and write a line
+each, for example "The hero heading overlaps the photo on purpose" or "Cards and buttons share one corner
+radius". They go with every inspection of that job and no other, at most 20 lines, and a connected agent
+is shown them with the job's snags so it doesn't "fix" what you meant.
+
+**Import from DESIGN.md** (offered when the job's project folder has a design document, or choose any
+file) copies what matters into the box for you to check and save. A long document is summed up by one
+Claude Code call, words only. The file is copied, never followed: he doesn't read it again by himself,
+because a fixing agent can edit your project and would be writing its own excuses. Keep the rules few and
+specific; a broad one can hide real faults, and `Snag --rulings --run --house` is the check.
 
 ## Build
 

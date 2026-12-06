@@ -6,9 +6,11 @@ import SnagCore
 /// Makes two Claude Code calls per fault case, so a run of twenty costs a couple of dollars.
 enum DevScorecard {
     /// `Snag --rulings` says what has been kept and what marking against it would cost. Free.
-    /// `Snag --rulings --run [--taste file.md] [--model alias] [--out dir] [--reminded]` runs it: one
-    /// inspection a screen and one judge call a ruling. `--reminded` reminds each inspection of its
-    /// job's dismissals, as a real one is; without it the rules are marked by themselves.
+    /// `Snag --rulings --run [--taste file.md] [--model alias] [--out dir] [--reminded] [--house [file.md]]`
+    /// runs it: one inspection a screen and one judge call a ruling. `--reminded` reminds each inspection
+    /// of its job's dismissals, as a real one is; without it the rules are marked by themselves. `--house`
+    /// gives each job's inspections the house rules saved on that job; with a file, that file's lines for
+    /// every job, to try rules before saving them.
     static func runRulingsIfAsked(_ arguments: [String]) -> Bool {
         guard arguments.contains("--rulings") else { return false }
         func value(after name: String) -> String? {
@@ -37,9 +39,33 @@ enum DevScorecard {
             ?? AppFolders.support.appendingPathComponent("scorecard/runs", isDirectory: true)
         let model = value(after: "--model")
         let reminded = arguments.contains("--reminded")
+        var house: [String: String] = [:]
+        if arguments.contains("--house") {
+            if let file = value(after: "--house"), !file.hasPrefix("--") {
+                guard let text = try? String(contentsOfFile: file, encoding: .utf8) else {
+                    say("Couldn't read the house rules file at \(file).")
+                    exit(1)
+                }
+                for job in Set(rulings.map(\.job)) { house[job] = text }
+            } else {
+                // Read without touching the file, as the MCP server does.
+                let saved = (try? Data(contentsOf: JobStore().file)).flatMap { try? JSONDecoder().decode(JobBook.self, from: $0) }
+                for job in saved?.jobs ?? [] {
+                    if let rules = job.houseRules { house[job.displayName] = rules }
+                }
+                house = house.filter { name, _ in rulings.contains { $0.job == name } }
+            }
+            guard house.values.contains(where: { !HouseRules.lines($0).isEmpty }) else {
+                say("No house rules to try: none are saved on the jobs these rulings are from. Write some in Snag, or pass a file after --house.")
+                exit(1)
+            }
+            for (job, rules) in house.sorted(by: { $0.key < $1.key }) {
+                say("House rules for \(job): \(HouseRules.lines(rules).count) lines.")
+            }
+        }
         let done = DispatchSemaphore(value: 0)
         Task.detached {
-            let run = await Scorecard.run(rulings: rulings, screens: store.screens, taste: taste, model: model, reminded: reminded) { screen in
+            let run = await Scorecard.run(rulings: rulings, screens: store.screens, taste: taste, model: model, reminded: reminded, house: house) { screen in
                 say("\(screen.screen ?? screen.image): \(screen.error ?? "\(screen.rulings.filter { $0.raised == true }.count) of \(screen.rulings.count) raised")")
             }
             print(Scorecard.markdown(for: run))

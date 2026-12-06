@@ -50,6 +50,9 @@ struct ContentView: View {
         .sheet(isPresented: $capturingWeb) {
             WebCaptureSheet(onCaptured: { model.addWebCaptures($0, site: $1, origins: $2) }, dismiss: { capturingWeb = false })
         }
+        .sheet(isPresented: $model.editingHouseRules) {
+            HouseRulesSheet(job: model.job, save: { model.saveHouseRules($0) }, dismiss: { model.editingHouseRules = false })
+        }
         .sheet(isPresented: $pickingWindow) {
             WindowPickerSheet(onPick: { entry in
                 pickingWindow = false
@@ -558,7 +561,7 @@ struct JobRow: View {
             .fixedSize()
             // Kept in the layout so the row doesn't shift, and reachable from the keyboard.
             .opacity(hovering || open ? 1 : 0)
-            .help("Rename, choose a project folder or delete")
+            .help("Rename, choose a project folder, write house rules or delete")
             .accessibilityLabel("Actions for \(job.displayName)")
             .padding(.trailing, 4)
         }
@@ -579,6 +582,10 @@ struct JobRow: View {
         Button(job.localAddress == nil ? "Set local address…" : "Change local address…", systemImage: "network") {
             model.openJob(job.id)
             model.changeLocalAddress()
+        }
+        Button(job.houseRules == nil ? "Add house rules…" : "House rules…", systemImage: "ruler") {
+            model.openJob(job.id)
+            model.editHouseRules()
         }
         Divider()
         Button("Delete job…", systemImage: "trash", role: .destructive) { model.openJob(job.id); model.deleteJob() }

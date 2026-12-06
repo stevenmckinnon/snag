@@ -6,9 +6,11 @@ public struct Rubric: Sendable {
     public var taste: String
     /// Snags the owner dismissed on the job being inspected. Newest last.
     public var notSnags: [String]
+    /// What the owner says about the design of the job being inspected (see `HouseRules`).
+    public var houseRules: String
 
-    public init(taste: String = Rubric.defaultTaste, notSnags: [String] = []) {
-        self.taste = taste; self.notSnags = notSnags
+    public init(taste: String = Rubric.defaultTaste, notSnags: [String] = [], houseRules: String = "") {
+        self.taste = taste; self.notSnags = notSnags; self.houseRules = houseRules
     }
 
     public static let maxSnagsPerRoom = 4
@@ -55,6 +57,12 @@ public struct Rubric: Sendable {
         - `box`: the faulty region as fractions of the image's width and height, origin top-left.
         - `screen`: the device and screen in a few words, e.g. "iPad, Live TV channel grid".
         """
+        let house = HouseRules.lines(houseRules)
+        if !house.isEmpty {
+            text += "\n\nWhat the owner says about this app's design:\n"
+            text += house.map { "- \($0)" }.joined(separator: "\n")
+            text += "\nWhere that says something is deliberate, don't raise it. Where it says how things are meant to look, a screen that visibly breaks it is a snag. It covers only what it says: anything else that looks wrong is still a snag."
+        }
         let recent = notSnags.suffix(Rubric.maxNotSnagsInPrompt)
         if !recent.isEmpty {
             // Each is one element on one screen of this job, not a lesson: "or anything of the same kind"

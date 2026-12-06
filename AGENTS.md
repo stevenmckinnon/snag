@@ -39,6 +39,12 @@ Native macOS app, SwiftUI, SwiftPM, macOS 14+. No third-party dependencies.
   (`NotSnagStore.lines(forJob:)`, newest `Rubric.maxNotSnagsInPrompt`). A lesson for every job is a rule
   in the taste, and only the owner adds one (`Dismissals`, Settings › Not a snag › Sum these up…). A rule
   can hide real faults: after adding any, `Snag --rulings --run` is the check, and it costs money, so ask.
+- A job's house rules (`Job.houseRules`, `HouseRules.swift`) are the owner's word on what is deliberate on
+  that app, sent with that job's inspections only (first `HouseRules.maxLines`). Only the owner writes
+  them, in the app. A design document in the project is copied in when the owner asks and never read
+  again unasked: don't make Snag follow a file, and don't give the MCP server a way to set them, since
+  an agent that can write them can excuse its own faults. They can hide real faults too:
+  `Snag --rulings --run --house` is the check, and it costs money, so ask.
 - The owner's screenshots, scorecard cases and jobs (`jobs.json`) live in `~/Library/Application Support/Snag`,
   never in the repository.
 - Nothing is committed, pushed or released without the owner's yes.

@@ -35,6 +35,25 @@ enum DevWeb {
             MainActor.assumeIsolated { renderSheet(to: arguments[flag + 1]) }
             return true
         }
+        if let flag = arguments.firstIndex(of: "--house-sheet"), arguments.count > flag + 1 {
+            MainActor.assumeIsolated { renderHouseRules(to: arguments[flag + 1]) }
+            return true
+        }
+        // `Snag --house-import DESIGN.md`: the lines an import would add. A long document is one paid call.
+        if let flag = arguments.firstIndex(of: "--house-import"), arguments.count > flag + 1 {
+            let file = URL(fileURLWithPath: arguments[flag + 1])
+            let done = DispatchSemaphore(value: 0)
+            Task.detached {
+                do {
+                    for line in try await HouseRules.importing(file, existing: "") { print(line) }
+                } catch {
+                    say(error.localizedDescription)
+                }
+                done.signal()
+            }
+            done.wait()
+            return true
+        }
         if arguments.contains("--web-forget") {
             let privateSession = arguments.contains("--private-session")
             MainActor.assumeIsolated {
@@ -142,6 +161,39 @@ enum DevWeb {
             }
         }
         return options
+    }
+
+    /// The house rules sheet empty, with lines just imported, and with more lines than are sent.
+    @MainActor
+    private static func renderHouseRules(to output: String) {
+        let paper = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        var job = Job(name: "usedashbar.com")
+        job.projectFolder = "/tmp"
+        let some = "The nav bar is see-through on purpose: content scrolls under it.\nFigures inside the product mockup are sample data.\nCards and buttons share one corner radius."
+        let many = (1...24).map { "Rule \($0) about how this app is meant to look." }.joined(separator: "\n")
+        let states: [(text: String, note: String?, problem: String?)] = [
+            ("", nil, nil),
+            (some, "Added 3 from DESIGN.md. Check them, then save.", nil),
+            (many, nil, "Couldn't read logo.png as text."),
+        ]
+        let view = HStack(spacing: 40) {
+            ForEach(Array(states.enumerated()), id: \.offset) { _, state in
+                HouseRulesSheet(job: job, text: state.text, note: state.note, problem: state.problem, save: { _ in }, dismiss: {})
+                    .clipShape(paper)
+                    .background(paper.fill(Theme.paper).shadow(color: .black.opacity(0.35), radius: 12, y: 6))
+            }
+        }
+        .frame(width: 1760, height: 560)
+        .background(BlueprintBackground())
+        .environment(\.drawingToImage, true)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        guard let image = renderer.nsImage, let tiff = image.tiffRepresentation,
+              let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else {
+            say("render failed")
+            exit(1)
+        }
+        try? png.write(to: URL(fileURLWithPath: output))
     }
 
     /// The sheet before a capture, part-way through one, and after one failed, side by side in a PNG.

@@ -110,6 +110,8 @@ enum SnailLines {
     }
     static func reloading(_ host: String) -> String { "Loading it again from \(host)." }
     static func accepted(_ count: Int) -> String { "Ticked off \(count) on your agent's word." }
+    static func houseRulesKept(_ count: Int) -> String { "Noted. \(count) house \(count == 1 ? "rule" : "rules") for this job from the next screen." }
+    static let houseRulesCleared = "No house rules for this job, then. I'll go by eye."
     static func agreed(_ count: Int) -> String { "Fair enough. \(count) struck off as not snags." }
     static let claimsHeld = "Looked at the lot. Your agent's fixes hold."
     static func claimsLeft(_ count: Int) -> String {
