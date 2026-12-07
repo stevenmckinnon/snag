@@ -261,6 +261,8 @@ h3 { font-size: 1.1875rem; line-height: 1.25; font-weight: 700; }
 .s-margins .row3 span { border-radius: 10px; background: #fff; }
 .s-margins .dot { inset: 44px auto auto 8px; }
 [aria-pressed="true"] .s-margins i { margin-inline-start: 0; }
+/* Fixed, the subtitle moves onto the margin where the sticker sits, so the sticker moves off the text. */
+[aria-pressed="true"] .s-margins .dot { inset: 12px 12px auto auto; }
 
 .s-red .line:first-child { margin-block-start: 6px; }
 .s-red .cta { position: absolute; inset: auto 22px 22px; display: grid; place-items: center; block-size: 44px; border-radius: 12px; background: var(--major); color: #fff; font-weight: 700; }
