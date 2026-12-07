@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Snag: a second pair of eyes for the screens your agent builds</title>
-  <meta name="description" content="Snag is a free Mac app. A snail in a site hat looks at your app's screens, stickers every visual fault, writes the snag list and checks your coding agent's fixes.">
+  <meta name="description" content="Snag is a free Mac app that checks your app's screens for visual faults, lists them for your coding agent to fix, and checks the fixes.">
   <meta name="theme-color" content="#0d1c38">
   <link rel="canonical" href="https://thesnag.app/">
   <meta property="og:title" content="Snag: it builds, tests pass, it still looks wrong">
-  <meta property="og:description" content="A snail in a site hat who inspects your app's screens and writes the snag list. Free, open source, for Mac.">
+  <meta property="og:description" content="Snag checks your app's screens for visual faults and lists them for your coding agent to fix. Free and open source, for Mac.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://thesnag.app/">
   <meta property="og:site_name" content="Snag">
@@ -21,12 +21,12 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 </head>
 <body>
-  <a class="skip" href="#main">Skip to the page</a>
+  <a class="skip" href="#main">Skip to main content</a>
 
   <header class="top">
     <a class="brand" href="/" aria-label="Snag, home"><span class="brand-dot" aria-hidden="true">1</span>Snag</a>
     <nav aria-label="On this page">
-      <a href="#finds">What he finds</a>
+      <a href="#finds">What Snag finds</a>
       <a href="#agents">With your agent</a>
       <a href="#terms">Cost and privacy</a>
       <a href="https://github.com/stevenmckinnon/snag">GitHub</a>
@@ -50,7 +50,7 @@
           <span class="debug" data-fault="4" aria-hidden="true">hero-v2-final</span>
 
           <h1 id="hero-title">It builds.<br>Tests pass.<br>It still looks wrong.</h1>
-          <p class="lede" data-fault="1">Snag is a Mac app with a snail in a site hat. Show him a screen and he puts a sticker on every visual fault he'd send back, writes the snag list, and checks your agent's fixes.</p>
+          <p class="lede" data-fault="1">Snag is a Mac app that checks the screens your coding agent builds and lists what's visibly wrong: text off its margin, a label cut short, a gap that doesn't match. Your agent fixes them, and Snag checks again.</p>
 
           <div class="actions">
             <a class="btn primary" data-fault="2" href="https://github.com/stevenmckinnon/snag/releases/latest/download/Snag.dmg"><span>Download for Mac</span></a>
@@ -81,13 +81,13 @@
         </aside>
       </div>
 
-      <p class="disclosure">A demonstration, run on this page's own heading. In the app he looks at screenshots of your screens, and it's your own coding agent that does the fixing.</p>
+      <p class="disclosure">The faults on this heading were put there on purpose, so you can watch Snag work. In the app, Snag looks at screenshots of your own screens, and your coding agent fixes them.</p>
     </section>
 
     <section class="band" id="finds" aria-labelledby="finds-title">
       <div class="intro">
-        <h2 id="finds-title">The things you'd spot in a second and your agent never does.</h2>
-        <p>He isn't a linter and he doesn't read your code. He looks at the finished screen, the way the person who owns it would, and sends back what is visibly off. Press a specimen to see it put right.</p>
+        <h2 id="finds-title">Faults you'd spot in a second that your agent misses</h2>
+        <p>On a building site, a snag is something finished but not quite right, and the snag list is everything to fix before handover. Snag writes that list for your screens. He works from the finished screen, the way its owner would look at it, not from your code. Click an example to see it fixed.</p>
       </div>
 
       <div class="specimens">
@@ -146,25 +146,25 @@
 
     <section class="band split" id="agents" aria-labelledby="agents-title">
       <div class="intro">
-        <h2 id="agents-title">Say it once. They go round until it's right.</h2>
-        <p>Snag is also a tool your coding agent can call. Tell the agent to snag the page it has just built, and the two of them do the rounds without you carrying screenshots back and forth.</p>
+        <h2 id="agents-title">Your agent can call Snag itself</h2>
+        <p>Snag is also an MCP tool. Ask your coding agent to check the page it just built, and it works through the faults with Snag, without you passing screenshots back and forth.</p>
         <ol class="steps">
-          <li><strong>He inspects.</strong> Your agent gives him an address or puts a screen up in the simulator. He captures it and lists the snags.</li>
-          <li><strong>It fixes.</strong> The agent sees each fault on the screenshot before it touches a line, and reports what it changed.</li>
-          <li><strong>He looks again.</strong> A fresh capture. What's gone is ticked off; what's still there goes back on the agent's list.</li>
-          <li><strong>You rule.</strong> An agent can question a snag, with its reason. Only you can strike one off.</li>
+          <li><strong>Snag inspects.</strong> Your agent gives Snag a web address or puts a screen up in the simulator. Snag captures it and lists the faults.</li>
+          <li><strong>Your agent fixes.</strong> It looks at each fault on the screenshot before changing any code, then reports what it changed.</li>
+          <li><strong>Snag checks again.</strong> He takes a fresh capture, ticks off the faults that have gone, and sends any that are still there back to your agent.</li>
+          <li><strong>You decide.</strong> Your agent can question a fault and give its reason, but only you can dismiss one.</li>
         </ol>
         <div class="command">
-          <p>Connect Claude Code once, for every project on your Mac:</p>
+          <p>Connect Claude Code once and it works in every project on your Mac:</p>
           <div class="copyline">
             <code data-copy-source>claude mcp add --scope user snag -- /Applications/Snag.app/Contents/MacOS/Snag --mcp</code>
             <button type="button" data-copy>Copy</button>
           </div>
-          <p class="quiet">Other agents with MCP settings get a config block from Settings, Agents.</p>
+          <p class="quiet">Using another agent that supports MCP? Copy its settings from Snag's Settings, under Agents.</p>
         </div>
       </div>
 
-      <figure class="terminal" aria-label="An agent working through a round with Snag">
+      <figure class="terminal" aria-label="A coding agent fixing faults with Snag">
         <figcaption>your agent, in your project</figcaption>
         <pre><span class="you">&gt; snag localhost:3000 and fix what's wrong</span>
 
@@ -185,7 +185,7 @@
 
     <section class="band" id="ways" aria-labelledby="ways-title">
       <div class="intro">
-        <h2 id="ways-title">Show him round however the screen gets made.</h2>
+        <h2 id="ways-title">Three ways to show Snag a screen</h2>
       </div>
       <div class="ways">
         <article>
@@ -193,62 +193,62 @@
             <span class="snail small" data-snail></span><span class="count">3</span>
             <span class="win"><i></i><i></i><i></i></span>
           </div>
-          <h3>He sits on a window</h3>
-          <p>Pick a simulator, a Mac app or a browser window. He perches on its top edge and looks when you click him. His badge shows the count, or a tick when the screen is clean.</p>
+          <h3>Watch a window</h3>
+          <p>Pick a simulator, a Mac app or a browser window. Snag sits on its top edge and inspects it when you click him. His badge shows how many faults he found, or a tick when there are none.</p>
         </article>
         <article>
           <div class="way-art art-sizes" aria-hidden="true"><span></span><span></span><span></span></div>
-          <h3>He loads a web page</h3>
-          <p>Phone, tablet and desktop, light or dark, the whole page top to bottom, one page or the sitemap. Sign in to a site first and he sees what your users see.</p>
+          <h3>Load a web page</h3>
+          <p>Snag captures the whole page at phone, tablet and desktop sizes, in light or dark mode. Check one page or every page in the sitemap. Sign in first and he sees what your users see.</p>
         </article>
         <article>
           <div class="way-art art-shots" aria-hidden="true"><span></span><span></span><span></span></div>
-          <h3>You hand him screenshots</h3>
-          <p>Drop files or a folder on the window, or have him take one of every running simulator. A cap on screens means nothing runs up usage while you're not looking.</p>
+          <h3>Drop in screenshots</h3>
+          <p>Drag files or a folder onto the window, or capture every running simulator at once. You set a limit on screens, so he can't run up your usage while you're away.</p>
         </article>
       </div>
     </section>
 
     <section class="band split rules" aria-labelledby="rules-title">
       <div class="intro">
-        <h2 id="rules-title">He only sees the screen. You know what you meant.</h2>
-        <p>So the last word is always yours, and he remembers it.</p>
+        <h2 id="rules-title">You decide what counts</h2>
+        <p>Snag only sees the screen, so you have the final say on every fault, and he remembers what you decided.</p>
         <dl class="verdicts">
-          <div><dt>Fixed</dt><dd>Ticks it off. Or let him look again and agree.</dd></div>
-          <div><dt>Not a snag</dt><dd>Dismissed, and he won't raise it on that job again.</dd></div>
-          <div><dt>He missed one</dt><dd>Write in a fault he didn't raise. Every ruling is kept with its screenshot, so a change to his rules can be marked against what you decided.</dd></div>
+          <div><dt>Fixed</dt><dd>Mark it fixed yourself, or have him look again and confirm.</dd></div>
+          <div><dt>Not a snag</dt><dd>Dismiss it, and he won't raise it again on that job.</dd></div>
+          <div><dt>He missed one</dt><dd>Add a fault he didn't spot. Each decision is saved with its screenshot, so any change to how he judges screens can be tested against them.</dd></div>
         </dl>
       </div>
       <figure class="paper house" aria-label="House rules for one job">
         <span class="clip" aria-hidden="true"></span>
         <p class="form-label">House rules</p>
-        <p class="job">Marquee</p>
+        <p class="job">Greenhouse</p>
         <p class="lined">The hero heading overlaps the photo on purpose.</p>
         <p class="lined">Figures inside the product mockup are sample data.</p>
         <p class="lined">Cards and buttons share one corner radius.</p>
-        <figcaption>Say what's deliberate on a job, one line each. He's told on every inspection of that job, and your agent sees it too, so it doesn't "fix" what you meant. He can copy the lines out of your DESIGN.md for you to check.</figcaption>
+        <figcaption>List what's deliberate on a job, one line each. Snag reads the list on every inspection of that job, and so does your agent, so neither of them "fixes" what you meant. Snag can also copy the lines from your DESIGN.md for you to review.</figcaption>
       </figure>
     </section>
 
     <section class="band" id="terms" aria-labelledby="terms-title">
       <div class="intro">
-        <h2 id="terms-title">The small print, at full size.</h2>
+        <h2 id="terms-title">Cost and privacy</h2>
       </div>
       <dl class="titleblock">
         <div><dt>Price</dt><dd>Free. Open source under the MIT licence.</dd></div>
-        <div><dt>What an inspection costs</dt><dd>Each screen is one Claude Code request on your own account: a few cents on the default model in our own use. Smaller models are cheaper and miss more.</dd></div>
+        <div><dt>What an inspection costs</dt><dd>Each screen is one Claude Code request on your own account. On the default model that's been a few cents a screen in our use. Smaller models cost less but miss more.</dd></div>
         <div><dt>What you need</dt><dd>macOS 14 or later, Apple silicon or Intel, with Claude Code installed and signed in.</dd></div>
-        <div><dt>Where a screenshot goes</dt><dd>To Claude, through your own Claude Code, and nowhere else. Claude can read that one image and nothing more: no shell, no edits, no web.</dd></div>
-        <div><dt>What we collect</dt><dd>Nothing. No account, no analytics, no crash reports. The app checks GitHub for a signed update once a day, and you can turn that off.</dd></div>
-        <div><dt>What he never does</dt><dd>Edit your code, drive your simulator, or capture anything you didn't ask him to.</dd></div>
+        <div><dt>Where a screenshot goes</dt><dd>To Claude, through your own Claude Code, and nowhere else. Claude can only read that one image. It can't run commands, change files or go online.</dd></div>
+        <div><dt>What we collect</dt><dd>Nothing: no account, no analytics, no crash reports. The app checks GitHub once a day for a signed update, and you can turn that off.</dd></div>
+        <div><dt>What Snag never does</dt><dd>Snag never edits your code, controls your simulator, or captures anything you didn't ask for.</dd></div>
       </dl>
       <p class="quiet links"><a href="/privacy">Privacy, in full</a><a href="https://github.com/stevenmckinnon/snag/blob/main/SECURITY.md">Security</a><a href="https://github.com/stevenmckinnon/snag/blob/main/CHANGELOG.md">Changelog</a></p>
     </section>
 
     <section class="closing" aria-labelledby="closing-title">
       <span class="snail big" data-snail aria-hidden="true"></span>
-      <h2 id="closing-title">Show him round.</h2>
-      <p>He brings a sample screen of his own on the first visit, so you see what he does before you give him anything.</p>
+      <h2 id="closing-title">Try Snag on your own screens.</h2>
+      <p>The first time you open it, he inspects a sample screen of his own, so you can see what he does before you give him anything.</p>
       <div class="actions">
         <a class="btn primary" href="https://github.com/stevenmckinnon/snag/releases/latest/download/Snag.dmg"><span>Download for Mac</span></a>
         <a class="btn" href="https://github.com/stevenmckinnon/snag">Read the source</a>
