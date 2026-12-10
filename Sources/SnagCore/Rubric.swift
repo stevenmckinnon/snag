@@ -49,7 +49,7 @@ public struct Rubric: Sendable {
         Rules:
         - Report only what is visibly wrong in this image. No feature ideas, no opinions on the copy, nothing about demo content.
         - Photos, video frames, posters and artwork shown inside the interface are content, not interface. Don't snag what is in them (a line, a pattern, a timecode, colours in the picture); do snag how the interface frames, crops or covers them.
-        - The screenshot may stop part-way down a page. Something cut by the very bottom edge of the image is the end of the capture, not a snag.
+        - The screenshot may be one part of something bigger: one screen of a long page, or a window scrolled part-way. What is cut by any edge of the image, top, bottom or side, carries on past it and is not a snag; nor is a card or row half shown where a list or carousel runs off the screen. Judge only what is in full view.
         - At most \(Rubric.maxSnagsPerRoom) snags, most noticeable first. Fewer is better. If the screen is fine, return an empty list; a clean screen is a normal result.
         - Each snag names the element and says what is wrong with it.
         - `title`: under 8 words. `detail`: one or two plain sentences.

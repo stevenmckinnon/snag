@@ -4,6 +4,8 @@ All notable changes to Snag. Versions follow `VERSION`. Release builds use the v
 
 ## Unreleased
 
+- Fixed: he no longer raises things that are only cut off by the edge of the screenshot (the top of a lower slice of a long page, or a window scrolled part-way). Before, only the bottom edge was excused.
+
 ## 0.3.2 (2026-12-06)
 
 - New: a first visit without Claude Code, or with it signed out, gets a card that says so and what to do: copy the install command, open the guide, or open Terminal to sign in. He notices when it's sorted. Screens added meanwhile wait and start by themselves.
