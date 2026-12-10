@@ -1,0 +1,25 @@
+name: Tests
+
+# `swift test` on a Mac, since SnagCore uses Apple frameworks. Runs on every push and pull request,
+# and by hand from the Actions tab.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift version
+        run: swift --version
+      - name: Test
+        env:
+          # Never anyone's real jobs or lists, even on a runner.
+          SNAG_SUPPORT_DIR: ${{ runner.temp }}/snag-support
+        run: swift test

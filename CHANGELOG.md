@@ -5,6 +5,7 @@ All notable changes to Snag. Versions follow `VERSION`. Release builds use the v
 ## Unreleased
 
 - Fixed: he no longer raises things that are only cut off by the edge of the screenshot (the top of a lower slice of a long page, or a window scrolled part-way). Before, only the bottom edge was excused.
+- For developers: `swift test` runs on GitHub's macOS runners on every push (`.github/workflows/test.yml`).
 
 ## 0.3.2 (2026-12-06)
 
