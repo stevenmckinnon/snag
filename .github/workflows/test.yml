@@ -12,12 +12,15 @@ permissions:
 
 jobs:
   test:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Swift version
-        run: swift --version
+      # The code needs Swift 6.2 or later (`weak let`): use the newest Xcode on the runner.
+      - name: Newest Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          swift --version
       - name: Test
         env:
           # Never anyone's real jobs or lists, even on a runner.
