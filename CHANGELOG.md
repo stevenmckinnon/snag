@@ -4,6 +4,8 @@ All notable changes to Snag. Versions follow `VERSION`. Release builds use the v
 
 ## Unreleased
 
+## 0.4.0 (2026-12-15)
+
 - New: add a snag yourself. "Add a snag…" under the screen's name (it was "He missed one…") takes a title, more if you like, how bad, and a click on the screenshot to say where, or the whole screen. It is listed and handed over marked as yours ("Added by you" in the app, "Raised by the owner" in the report and to an agent), a fresh inspection keeps it, and he never re-checks it: you close it.
 - New: File › Export Report… (⇧⌘E) saves the job as one HTML file with marked screenshots, to send to a client or teammate. It is written only where you choose, loads nothing from the web, and is shown in Finder when it is saved.
 - New: Stop Inspecting (⌘., or Stop in the header) halts a job's paid calls without losing anything; Carry On (⇧⌘.) starts the screens you stopped, and they stay stopped across a relaunch. Stop Watching moves to ⌥⌘.

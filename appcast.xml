@@ -3,6 +3,29 @@
     <channel>
         <title>Snag</title>
         <item>
+            <title>0.4.0</title>
+            <pubDate>Tue, 15 Dec 2026 20:50:15 GMT</pubDate>
+            <link>https://github.com/stevenmckinnon/snag/releases/tag/v0.4.0</link>
+            <sparkle:version>0.4.0</sparkle:version>
+            <sparkle:shortVersionString>0.4.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[I've been gone over the way I go over your screens. This is the snag list, ticked off.
+
+- **You can stop me.** Stop inspecting (⌘.) halts the job without losing anything, and Carry on (⇧⌘.) picks up what I hadn't looked at. The cost card has a "Not now". Look again won't charge you to re-read a picture that hasn't changed.
+- **You can undo.** Fixed, Not a snag, Reopen, a removed screen: ⌘Z. What you dismissed sits under "Dismissed" on each screen, with Put back.
+- **You can add a snag I missed.** "Add a snag…" takes a title, how bad, and a click on the screenshot to say where. It goes to your agent marked as yours, and I don't second-guess it.
+- **You can send the list to someone.** File › Export Report… saves the job as one page with the screenshots marked up, for a client or a teammate.
+- **Sign-off is on the record.** The date, and how much was fixed and dismissed. Open a snag again and it's un-signed.
+- **A Snags menu, with keys for all of it.** ⌘] and ⌘[ between snags, ⌘↓ and ⌘↑ between screens, ⌘↩ Fixed, ⌘⌫ Not a snag. Stop Watching has moved to ⌥⌘.
+- **I'm more careful with your jobs.** If I can't read the jobs file properly I keep the original beside it rather than save over it, and two copies of me can't write the same jobs.
+- **I'm straighter with your agent.** If I stopped before finishing, it's told so instead of waiting. It can ask for a screenshot with one snag outlined, and it hears when you've overruled it.
+- **Easier on the eyes.** Dim text is darker, severity is written out beside the colour, small buttons are easier to hit, and a job with dozens of screens uses far less memory.
+
+One caution: jobs saved by this version lose their new details if you open them in an older one.
+]]></description>
+            <enclosure url="https://github.com/stevenmckinnon/snag/releases/download/v0.4.0/Snag-0.4.0.dmg" length="8238033" type="application/octet-stream" sparkle:edSignature="uGCqTykWBplS6+CT9mRoZasrGR9s1RUcKWT57ZpcRntG2HRe/CINCxH7TPXftMzCUgTlyTx1/Sgc81ARe+JSDw=="/>
+        </item>
+        <item>
             <title>0.3.3</title>
             <pubDate>Tue, 15 Dec 2026 13:32:07 GMT</pubDate>
             <link>https://github.com/stevenmckinnon/snag/releases/tag/v0.3.3</link>
