@@ -233,7 +233,7 @@ final class WorkshopTests: XCTestCase {
         XCTAssertFalse(store.isCustom)
     }
 
-    func testAWalkRoundComesBackWithoutLostScreenshotsOrHalfDoneWork() {
+    func testAWalkRoundComesBackWithLostScreenshotsKeptAndHalfDoneWorkMarked() {
         let store = WalkRoundStore(file: FileManager.default.temporaryDirectory.appendingPathComponent("snag-\(UUID().uuidString)/round.json"))
         XCTAssertNil(store.load())
         store.save(WalkRound(rooms: [
@@ -242,8 +242,9 @@ final class WorkshopTests: XCTestCase {
             Room(imagePath: "/midway.png", state: .inspecting),
         ]))
         let back = store.load { $0 != "/gone.png" }
-        XCTAssertEqual(back?.rooms.map(\.imagePath), ["/kept.png", "/midway.png"])
-        XCTAssertEqual(back?.rooms[1].state, .failed(WalkRoundStore.interrupted))
+        // A screenshot that isn't there just now keeps its screen: it may be on a drive that isn't connected.
+        XCTAssertEqual(back?.rooms.map(\.imagePath), ["/kept.png", "/gone.png", "/midway.png"])
+        XCTAssertEqual(back?.rooms[2].state, .failed(WalkRoundStore.interrupted))
         store.save(WalkRound())
         XCTAssertNil(store.load())
     }

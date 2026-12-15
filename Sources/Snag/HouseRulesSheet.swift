@@ -47,11 +47,7 @@ struct HouseRulesSheet: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text("HOUSE RULES")
-                .font(Theme.label(11, weight: .bold))
-                .kerning(1.6)
-                .foregroundStyle(Theme.inkDim)
-            Text(job.displayName)
+            Text("House rules for \(job.displayName)")
                 .font(Theme.body(15, weight: .semibold))
                 .foregroundStyle(Theme.ink)
                 .lineLimit(1)
@@ -77,11 +73,10 @@ struct HouseRulesSheet: View {
                 status
                 Spacer(minLength: 8)
                 Text(written > HouseRules.maxLines
-                     ? "\(written) LINES · ONLY THE FIRST \(HouseRules.maxLines) ARE SENT"
-                     : "\(written) OF \(HouseRules.maxLines) LINES")
-                    .font(Theme.label(10, weight: .semibold))
-                    .kerning(1)
-                    .foregroundStyle(written > HouseRules.maxLines ? Theme.major : Theme.inkDim)
+                     ? "\(written) lines. Only the first \(HouseRules.maxLines) are sent."
+                     : "\(written) of \(HouseRules.maxLines) lines")
+                    .font(Theme.body(11, weight: .medium))
+                    .foregroundStyle(written > HouseRules.maxLines ? Theme.majorText : Theme.inkDim)
                     .fixedSize()
             }
         }
@@ -130,7 +125,7 @@ struct HouseRulesSheet: View {
             .font(Theme.body(12))
             .foregroundStyle(Theme.ink)
         } else if let problem {
-            Text(problem).font(Theme.body(12)).foregroundStyle(Theme.major)
+            Text(problem).font(Theme.body(12)).foregroundStyle(Theme.majorText)
                 .fixedSize(horizontal: false, vertical: true)
         } else if let note {
             Text(note).font(Theme.body(12)).foregroundStyle(Theme.ink)

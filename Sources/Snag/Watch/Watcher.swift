@@ -101,10 +101,25 @@ final class Watcher: ObservableObject {
     private var ending: Task<Void, Never>?
     /// Numbers for pictures the owner asked for, kept apart from the detector's own.
     private var askedFor = 0
-    /// Ticks of the tracking timer, and when the window last moved: he follows a moving window at
-    /// full speed and checks on a still one far less often.
-    private var ticks = 0
+    /// When the window last moved, or a drag began: he follows a moving window at full speed and
+    /// checks on a still one a few times a second.
     private var movedAt: TimeInterval = 0
+    /// How often the tracking timer fires now (`Pace`).
+    private var pace: TimeInterval = 0
+    /// Sees a drag start anywhere, so the perch speeds up at once rather than a moment late.
+    private var dragMonitor: Any?
+
+    /// How often he checks where the window is.
+    private enum Pace {
+        /// While it is moving: every frame, so the perch keeps up with a drag.
+        static let moving: TimeInterval = 1.0 / 60
+        /// Still, and on screen.
+        static let still: TimeInterval = 0.25
+        /// Minimised, hidden or on another Space: only enough to notice it come back.
+        static let away: TimeInterval = 1
+        /// How long after the last movement it counts as moving.
+        static let settle: TimeInterval = 0.6
+    }
 
     var isWatching: Bool { window != nil }
 
@@ -138,18 +153,17 @@ final class Watcher: ObservableObject {
         publishState()
         track()
 
-        // Often enough that the perch keeps up with a dragged window; a still window is only checked
-        // a few times a second, so following it costs next to nothing.
-        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+        // A still window is checked a few times a second, so following it costs next to nothing; a
+        // drag anywhere speeds that up to every frame until the window settles.
+        pace = 0
+        setPace(Pace.still)
+        dragMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged]) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self else { return }
-                self.ticks += 1
-                let moving = ProcessInfo.processInfo.systemUptime - self.movedAt < 0.6
-                if moving || self.ticks % 8 == 0 { self.track() }
+                guard let self, self.isWatching, self.onScreen else { return }
+                self.movedAt = ProcessInfo.processInfo.systemUptime
+                self.setPace(Pace.moving)
             }
         }
-        RunLoop.main.add(timer, forMode: .common)
-        tracking = timer
 
         guard automatic else { return }
         let session = self.session
@@ -205,6 +219,8 @@ final class Watcher: ObservableObject {
         guard isWatching else { return }
         session += 1
         tracking?.invalidate(); tracking = nil
+        pace = 0
+        if let dragMonitor { NSEvent.removeMonitor(dragMonitor); self.dragMonitor = nil }
         polling?.cancel(); polling = nil
         cleanTimer?.cancel(); cleanTimer = nil
         ending?.cancel(); ending = nil
@@ -256,6 +272,27 @@ final class Watcher: ObservableObject {
     }
 
     // MARK: Following the window
+
+    /// One tick of the tracking timer: where is the window, and how soon to look again.
+    private func tick() {
+        track()
+        guard isWatching else { return }
+        let moving = ProcessInfo.processInfo.systemUptime - movedAt < Pace.settle
+        setPace(!onScreen && away != nil ? Pace.away : moving ? Pace.moving : Pace.still)
+    }
+
+    private func setPace(_ interval: TimeInterval) {
+        guard interval != pace || tracking == nil else { return }
+        tracking?.invalidate()
+        pace = interval
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        // Following a drag must be on time; otherwise macOS may group the wake-ups with others.
+        timer.tolerance = interval == Pace.moving ? 0 : interval * 0.2
+        RunLoop.main.add(timer, forMode: .common)
+        tracking = timer
+    }
 
     private func track() {
         guard let window else { return }

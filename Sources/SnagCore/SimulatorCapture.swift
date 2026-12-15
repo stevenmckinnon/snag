@@ -36,10 +36,23 @@ public enum SimulatorCapture {
 
     /// The simulators that are running.
     public static func booted() throws -> [Device] {
-        guard let listing = try? run(["simctl", "list", "devices", "booted", "-j"]) else { throw Failure.noXcode }
+        let listing = try run(["simctl", "list", "devices", "booted", "-j"])
         let devices = parseBooted(listing)
         guard !devices.isEmpty else { throw Failure.nothingBooted }
         return devices
+    }
+
+    /// The simulators running, for choosing among: none when none are (or Xcode's tools can't be run),
+    /// so the caller can say so plainly. A simulator that doesn't answer in time is said as that, not
+    /// as "none running". `list` is for tests.
+    public static func running(_ list: () throws -> [Device] = booted) throws -> [Device] {
+        do {
+            return try list()
+        } catch let stuck as Tool.TimedOut {
+            throw stuck
+        } catch {
+            return []
+        }
     }
 
     /// A new folder for one round of captures, named by the time.
@@ -55,22 +68,35 @@ public enum SimulatorCapture {
         return target
     }
 
-    /// One simulator's screen, as it is now, written to `file`. False if it gave nothing.
-    public static func capture(_ device: Device, to file: URL) -> Bool {
+    /// One simulator's screen, as it is now, written to `file`. Throws `noScreenshots` if it gave
+    /// nothing, and a plain error if it didn't answer in time.
+    public static func capture(_ device: Device, to file: URL) throws {
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        return (try? run(["simctl", "io", device.udid, "screenshot", file.path])) != nil
-            && FileManager.default.fileExists(atPath: file.path)
+        do {
+            try run(["simctl", "io", device.udid, "screenshot", file.path])
+        } catch let stuck as Tool.TimedOut {
+            throw stuck
+        } catch {
+            throw Failure.noScreenshots
+        }
+        guard FileManager.default.fileExists(atPath: file.path) else { throw Failure.noScreenshots }
     }
 
     /// Those of `devices` that gave a screenshot, each with its file, in a new folder.
     public static func capture(_ devices: [Device], into folder: URL = AppFolders.captures) throws -> [(device: Device, file: URL)] {
         let target = try newFolder(in: folder)
         var shots: [(device: Device, file: URL)] = []
+        var stuck: Error?
         for (device, name) in zip(devices, fileNames(for: devices)) {
             let file = target.appendingPathComponent(name)
-            if capture(device, to: file) { shots.append((device, file)) }
+            do {
+                try capture(device, to: file)
+                shots.append((device, file))
+            } catch let late as Tool.TimedOut {
+                stuck = late
+            } catch {}
         }
-        guard !shots.isEmpty else { throw Failure.noScreenshots }
+        guard !shots.isEmpty else { throw stuck ?? Failure.noScreenshots }
         return shots
     }
 
@@ -96,18 +122,85 @@ public enum SimulatorCapture {
         }
     }
 
+    /// The longest one `simctl` call may take. A wedged simulator otherwise holds up every request
+    /// queued behind it.
+    public static let timeLimit: TimeInterval = 20
+
     @discardableResult
     static func run(_ arguments: [String]) throws -> Data {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
-        process.arguments = arguments
-        let out = Pipe()
-        process.standardOutput = out
-        process.standardError = Pipe()
-        try process.run()
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else { throw Failure.noXcode }
-        return data
+        do {
+            return try Tool.run(URL(fileURLWithPath: "/usr/bin/xcrun"), arguments, timeLimit: timeLimit)
+        } catch let stuck as Tool.TimedOut {
+            throw stuck
+        } catch {
+            throw Failure.noXcode
+        }
+    }
+
+    /// Runs a command-line tool and gives back what it printed. Both of its outputs are read as it runs,
+    /// so a chatty one can't fill a pipe and stall; one that runs past `timeLimit` is stopped.
+    enum Tool {
+        struct TimedOut: Error, LocalizedError, Equatable {
+            var seconds: TimeInterval
+            var errorDescription: String? {
+                "The simulator didn't answer within \(Int(seconds.rounded())) seconds, so Snag stopped waiting. If it keeps happening, restart the simulator."
+            }
+        }
+
+        /// Timed out only if it is still running: one that ended right at the deadline finished in time.
+        static func ranOut(_ waited: DispatchTimeoutResult, stillRunning: Bool) -> Bool {
+            waited == .timedOut && stillRunning
+        }
+
+        struct Failed: Error, Equatable {
+            var status: Int32
+            var errors: String
+        }
+
+        static func run(_ executable: URL, _ arguments: [String], timeLimit: TimeInterval) throws -> Data {
+            let process = Process()
+            process.executableURL = executable
+            process.arguments = arguments
+            let out = Pipe(), err = Pipe()
+            process.standardOutput = out
+            process.standardError = err
+            process.standardInput = FileHandle.nullDevice
+            let finished = DispatchSemaphore(value: 0)
+            process.terminationHandler = { _ in finished.signal() }
+            try process.run()
+
+            let reading = DispatchGroup()
+            let collected = Collected()
+            for (pipe, isOutput) in [(out, true), (err, false)] {
+                reading.enter()
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                    collected.set(data, output: isOutput)
+                    reading.leave()
+                }
+            }
+            let waited = finished.wait(timeout: .now() + timeLimit)
+            if ranOut(waited, stillRunning: process.isRunning) {
+                process.terminate()
+                if finished.wait(timeout: .now() + 2) != .success { kill(process.processIdentifier, SIGKILL) }
+                throw TimedOut(seconds: timeLimit)
+            }
+            // It ended right at the deadline: its end is on the way, so it finished in time.
+            if waited != .success { _ = finished.wait(timeout: .now() + 1) }
+            // Whatever it left in the pipes; a moment at most, unless something it started still holds them.
+            _ = reading.wait(timeout: .now() + 2)
+            guard process.terminationStatus == 0 else {
+                throw Failed(status: process.terminationStatus, errors: String(decoding: collected.errors, as: UTF8.self))
+            }
+            return collected.output
+        }
+
+        private final class Collected: @unchecked Sendable {
+            private let lock = NSLock()
+            private var _output = Data(), _errors = Data()
+            var output: Data { lock.withLock { _output } }
+            var errors: Data { lock.withLock { _errors } }
+            func set(_ data: Data, output: Bool) { lock.withLock { if output { _output = data } else { _errors = data } } }
+        }
     }
 }

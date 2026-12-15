@@ -1,36 +1,43 @@
 import SwiftUI
 import SnagCore
 import UniformTypeIdentifiers
+import ImageIO
 
 struct ContentView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var watcher: Watcher
+    /// The snag the owner is writing in, if any: the form is on the snag list, its place on the stage.
+    @StateObject private var draft: SnagDraft
     @State private var dropTargeted = false
-    @State private var capturingWeb = false
-    @State private var pickingWindow = false
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.undoManager) private var undo
+    @Environment(\.renderPreview) private var preview
 
-    init(model: AppModel) {
+    init(model: AppModel, draft: SnagDraft = SnagDraft()) {
         self.model = model
         self.watcher = model.watcher
+        _draft = StateObject(wrappedValue: draft)
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            HeaderBar(model: model, watcher: watcher, addWeb: { capturingWeb = true }, watch: { pickingWindow = true })
+            HeaderBar(model: model, watcher: watcher, addWeb: { model.inspectAWebPage() }, watch: { model.watchAWindow() })
+            if let banner = model.readOnlyBanner ?? preview.banner {
+                ReadOnlyBanner(text: banner)
+            }
             SetupCard(model: model)
             HStack(spacing: 0) {
                 // The list of jobs stays out of the way until there is a job to list.
                 if model.book.jobs.count > 1 || !model.job.isBlank {
                     Sidebar(model: model)
-                        .frame(width: 236)
+                        .frame(width: 240)
                 }
                 if model.round.rooms.isEmpty {
-                    EmptySite(model: model, targeted: dropTargeted, addWeb: { capturingWeb = true }, watch: { pickingWindow = true })
+                    EmptySite(model: model, targeted: dropTargeted, addWeb: { model.inspectAWebPage() }, watch: { model.watchAWindow() })
                 } else {
-                    StageView(model: model)
+                    StageView(model: model, draft: draft)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    ClipboardView(model: model)
+                    ClipboardView(model: model, draft: draft)
                         .frame(width: 348)
                         .padding(.trailing, 16)
                         .padding(.top, 6)
@@ -48,20 +55,51 @@ struct ContentView: View {
             drop(providers)
             return true
         }
-        .sheet(isPresented: $capturingWeb) {
-            WebCaptureSheet(onCaptured: { model.addWebCaptures($0, site: $1, origins: $2) }, dismiss: { capturingWeb = false })
+        .sheet(isPresented: $model.capturingWeb) {
+            WebCaptureSheet(onCaptured: { model.addWebCaptures($0, site: $1, origins: $2) },
+                            started: { model.webCaptureStarted() }, ended: { model.webCaptureEnded() },
+                            dismiss: { model.capturingWeb = false })
         }
         .sheet(isPresented: $model.editingHouseRules) {
             HouseRulesSheet(job: model.job, save: { model.saveHouseRules($0) }, dismiss: { model.editingHouseRules = false })
         }
-        .sheet(isPresented: $pickingWindow) {
+        .sheet(isPresented: $model.pickingWindow) {
             WindowPickerSheet(onPick: { entry in
-                pickingWindow = false
+                model.pickingWindow = false
                 model.startWatching(entry)
-            }, dismiss: { pickingWindow = false })
+            }, dismiss: { model.pickingWindow = false })
         }
         .frame(minWidth: 1020, minHeight: 640)
-        .onAppear { model.reopenWindow = { openWindow(id: "main") } }
+        .onAppear {
+            model.reopenWindow = { openWindow(id: "main") }
+            // Rulings are undone with the window's own Edit › Undo.
+            model.adoptUndoManager(undo)
+        }
+        .onChange(of: undo.map(ObjectIdentifier.init)) { _, _ in model.adoptUndoManager(undo) }
+        // A snag being written in is about the screen it was started on.
+        // The form is open on the shown screen exactly when the model says a snag is being added: each
+        // screen keeps its own draft, so moving away and back loses nothing.
+        .onChange(of: model.selectedRoom) { _, room in syncAdding(room) }
+        .onChange(of: draft.drafts) { _, _ in syncAdding(model.selectedRoom) }
+        .onChange(of: model.addingSnag) { _, adding in
+            let open = draft.isOpen(on: model.selectedRoom)
+            if adding, !open, let room = model.room, model.canAddSnag {
+                // Asked for from outside (the Snags menu): open the form on the shown screen.
+                model.selectedSnag = nil
+                draft.start(on: room.id)
+            } else if adding, !open {
+                model.addingSnag = false
+            } else if !adding, open, let room = model.selectedRoom {
+                draft.close(on: room)
+            }
+        }
+        // Menu shortcuts work only while this window is in front.
+        .focusedSceneValue(\.snagMainWindow, true)
+    }
+
+    private func syncAdding(_ room: Room.ID?) {
+        let open = draft.isOpen(on: room)
+        if model.addingSnag != open { model.addingSnag = open }
     }
 
     /// Everything dropped at once is added together, in the order it was dragged, so duplicates across
@@ -108,6 +146,7 @@ struct HeaderBar: View {
     var addWeb: () -> Void
     var watch: () -> Void
     @State private var confirmingStartOver = false
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         // He walks along the header's bottom line; everything else hangs level with the window's buttons.
@@ -116,11 +155,24 @@ struct HeaderBar: View {
                         open: model.round.openCount, failed: model.round.failedCount > 0 || model.problem != nil,
                         signedOff: model.signedOff, says: model.says)
             SpeechBubble(text: model.problem ?? model.notice ?? model.says, isProblem: model.problem != nil,
-                         dismiss: model.problem != nil || model.notice != nil ? { model.dismissMessage() } : nil)
+                         dismiss: model.problem != nil || model.notice != nil ? { model.dismissMessage() } : nil,
+                         claimsEscape: !model.addingSnag)
                 .padding(.bottom, 10)
             Spacer(minLength: 12)
             HStack(spacing: 4) {
                 if !model.round.rooms.isEmpty || watcher.window != nil {
+                    if model.canStopInspecting {
+                        Button("Stop inspecting", systemImage: "stop.fill") { model.stopInspecting() }
+                            .buttonStyle(ChalkButtonStyle(quiet: true))
+                            .help("Stop inspecting this job's screens. Nothing found so far is lost, and no more calls are made until you carry on.")
+                            .accessibilityLabel("Stop inspecting")
+                    }
+                    if model.isHeld {
+                        Button("Carry on (\(model.heldCount))", systemImage: "play.fill") { model.carryOnInspecting() }
+                            .buttonStyle(ChalkButtonStyle(quiet: true))
+                            .help("Inspect the \(model.heldCount == 1 ? "screen" : "\(model.heldCount) screens") stopped before he looked")
+                            .accessibilityLabel("Carry on inspecting \(model.heldCount) \(model.heldCount == 1 ? "screen" : "screens")")
+                    }
                     watchControl
                         .padding(.trailing, 6)
                     Menu {
@@ -136,13 +188,16 @@ struct HeaderBar: View {
 
                     Button("Start over", systemImage: "arrow.counterclockwise") { confirmingStartOver = true }
                         .buttonStyle(ChalkButtonStyle(quiet: true))
-                        .confirmationDialog("Start \(model.job.displayName) over?", isPresented: $confirmingStartOver) {
+                        .confirmationDialog(model.startOverTitle, isPresented: $confirmingStartOver) {
                             Button("Clear this job's screens", role: .destructive) { model.startOver() }
                         } message: {
                             Text("This clears every screen on this job and its snag list. Other jobs and your \"not a snag\" decisions are kept.")
                         }
                 }
             }
+            // Each control on one line: the speech bubble gives way first.
+            .lineLimit(1)
+            .fixedSize()
             .padding(.bottom, 13)
         }
         .padding(.leading, Theme.windowButtonsWidth + 10)
@@ -150,14 +205,14 @@ struct HeaderBar: View {
         .padding(.top, 8)
         .frame(minHeight: Theme.headerHeight, alignment: .bottom)
         .background(Theme.headerFill)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line(contrast)).frame(height: 1) }
     }
 
     @ViewBuilder private var watchControl: some View {
         if let window = watcher.window {
             HStack(spacing: 8) {
                 Circle().fill(isPaused ? Theme.minor : Theme.tape).frame(width: 7, height: 7)
-                Text(isPaused ? "Paused on \(window.app)" : "Watching \(window.app)")
+                Text(watchLine(window.app))
                     .font(Theme.body(12, weight: .medium))
                     .foregroundStyle(Theme.chalk)
                     .lineLimit(1)
@@ -203,12 +258,47 @@ struct HeaderBar: View {
     }
 
     private var isPaused: Bool { pauseReason != nil }
+
+    /// What the pill says. Without Screen Recording he can't see the window, and says that, not just "paused".
+    private func watchLine(_ app: String) -> String {
+        if isPaused && watcher.pausedForPermission { return "Screen Recording is off" }
+        return isPaused ? "Paused on \(app)" : "Watching \(app)"
+    }
+}
+
+/// Why nothing is being saved, for as long as that holds. Not dismissible: it stays true until Snag is
+/// updated, reopened, or a save works.
+struct ReadOnlyBanner: View {
+    var text: String
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(Theme.plain(11, weight: .semibold))
+                .foregroundStyle(Theme.minor)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(Theme.body(12, weight: .medium))
+                .foregroundStyle(Theme.chalk)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 7)
+        .background(Theme.warningStrip)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line(contrast)).frame(height: 1) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Changes aren't being saved. \(text)")
+    }
 }
 
 /// What the owner has to do before he can inspect: get Claude Code, sign it in, or say go once
 /// they've seen what an inspection costs. Sits under the header, on paper, until it's dealt with.
 struct SetupCard: View {
     @ObservedObject var model: AppModel
+    @Environment(\.renderPreview) private var preview
 
     var body: some View {
         // He isn't interrupted while he's showing his sample.
@@ -232,12 +322,16 @@ struct SetupCard: View {
                 Button("Check again") { model.checkSetup(asked: true) }
                     .buttonStyle(PaperButtonStyle(prominent: false))
             }
-        } else if model.awaitingGoAhead, model.setup == .ready {
+        } else if model.awaitingGoAhead || preview.goAhead, model.setup == .ready {
             let screens = model.waitingForGoAhead
             paper(FirstRun.goAhead(screens: screens, limit: Preferences.screenLimit)) {
+                Button(FirstRun.notNow) { model.declineCost() }
+                    .buttonStyle(PaperButtonStyle(prominent: false))
+                    .help("Nothing is sent. The screens wait, stopped, until you carry on.")
                 Button(FirstRun.goAheadButton(screens: screens)) { model.agreeToCost() }
                     .buttonStyle(PaperButtonStyle(prominent: true))
-                    .keyboardShortcut(.defaultAction)
+                    // The add-a-snag form has Return while it is open.
+                    .keyboardShortcut(model.addingSnag ? nil : .defaultAction)
                     .help("He won't ask again")
             }
         }
@@ -329,6 +423,8 @@ struct SpeechBubble: View {
     var isProblem: Bool
     /// Set when the bubble holds a message rather than his own line, so it can be put away.
     var dismiss: (() -> Void)? = nil
+    /// Escape puts the message away, unless something else on screen (the add-a-snag form) has it.
+    var claimsEscape = true
 
     private var fill: Color { isProblem ? Theme.problemPaper : Theme.paper }
 
@@ -344,9 +440,13 @@ struct SpeechBubble: View {
             if let dismiss {
                 Button(action: dismiss) {
                     Image(systemName: "xmark").font(Theme.dismissGlyph).foregroundStyle(Theme.inkDim)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
+                .padding(.vertical, -5)
+                .padding(.trailing, -6)
                 .buttonStyle(.plain)
-                .keyboardShortcut(.cancelAction)
+                .keyboardShortcut(claimsEscape ? .cancelAction : nil)
                 .help("Dismiss")
                 .accessibilityLabel("Dismiss message")
             }
@@ -415,20 +515,20 @@ struct EmptySite: View {
     var targeted: Bool
     var addWeb: () -> Void
     var watch: () -> Void
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         VStack(spacing: 22) {
             VStack(spacing: 8) {
-                Text("NOTHING TO INSPECT YET")
-                    .font(Theme.label(12, weight: .semibold))
-                    .kerning(1.6)
-                    .foregroundStyle(Theme.chalkDim)
+                Text("Nothing to inspect yet")
+                    .font(Theme.body(11, weight: .medium))
+                    .foregroundStyle(Theme.dimChalk(contrast))
                 Text("Show him round your app")
                     .font(Theme.body(26, weight: .semibold))
                     .foregroundStyle(Theme.chalk)
                 Text("He looks at each screen, stickers what he'd send back, and writes you a snag list.")
                     .font(Theme.body(14))
-                    .foregroundStyle(Theme.chalkDim)
+                    .foregroundStyle(Theme.dimChalk(contrast))
                     .multilineTextAlignment(.center)
             }
             Grid(horizontalSpacing: 12, verticalSpacing: 12) {
@@ -460,12 +560,13 @@ struct SourceTile: View {
     var detail: String
     var action: () -> Void
     @State private var hovering = false
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         Button(action: action) {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: icon)
-                    .font(.system(size: 17, weight: .medium))
+                    .font(Theme.plain(17, weight: .medium))
                     .foregroundStyle(Theme.tape)
                     .frame(width: 24, height: 22)
                 VStack(alignment: .leading, spacing: 3) {
@@ -474,7 +575,7 @@ struct SourceTile: View {
                         .foregroundStyle(Theme.chalk)
                     Text(detail)
                         .font(Theme.body(12))
-                        .foregroundStyle(Theme.chalkDim)
+                        .foregroundStyle(Theme.dimChalk(contrast))
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -483,7 +584,7 @@ struct SourceTile: View {
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 76, alignment: .topLeading)
             .background(Color.white.opacity(hovering ? 0.12 : 0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.chalk.opacity(0.22), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.tileStroke(contrast), lineWidth: 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -501,6 +602,7 @@ struct Sidebar: View {
     @State private var collapsed: Set<String> = []
     /// The open job's screens folded away under its name, so every job can be shut at once.
     @AppStorage("sidebarOpenJobFolded") private var folded = false
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -508,13 +610,13 @@ struct Sidebar: View {
                 Text("JOBS")
                     .font(Theme.label(11, weight: .semibold))
                     .kerning(1.4)
-                    .foregroundStyle(Theme.chalkDim)
+                    .foregroundStyle(Theme.dimChalk(contrast))
                 Spacer()
                 Button { model.newJob() } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(Theme.plain(12, weight: .semibold))
                         .foregroundStyle(Theme.chalk)
-                        .frame(width: 24, height: 22)
+                        .frame(width: 26, height: 26)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -525,9 +627,9 @@ struct Sidebar: View {
             }
             .padding(.leading, 18)
             .padding(.trailing, 12)
-            .padding(.top, 12)
+            .padding(.top, 10)
             Scroller {
-                VStack(alignment: .leading, spacing: 2) {
+                LazyStack(spacing: 2) {
                     ForEach(model.book.jobs) { job in
                         let open = job.id == model.book.openID
                         JobRow(model: model, job: job, open: open, folded: open && folded) {
@@ -546,7 +648,7 @@ struct Sidebar: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.panelFill)
-        .overlay(alignment: .trailing) { Rectangle().fill(Theme.hairline).frame(width: 1) }
+        .overlay(alignment: .trailing) { Rectangle().fill(Theme.line(contrast)).frame(width: 1) }
         // A job opened from anywhere else (a new job, an agent's screens) shows its screens.
         .onChange(of: model.book.openID) { _, _ in folded = false }
     }
@@ -556,11 +658,11 @@ struct Sidebar: View {
         if model.round.rooms.isEmpty {
             Text("No screens yet")
                 .font(Theme.body(12))
-                .foregroundStyle(Theme.chalkDim)
+                .foregroundStyle(Theme.dimChalk(contrast))
                 .padding(.leading, 26)
                 .padding(.vertical, 4)
         } else {
-            VStack(alignment: .leading, spacing: 4) {
+            LazyStack(spacing: 4) {
                 let groups = ScreenGroups(model.round.rooms)
                 ForEach(groups.loose) { row($0) }
                 ForEach(groups.sized, id: \.size) { group in
@@ -571,16 +673,14 @@ struct Sidebar: View {
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: shut ? "chevron.right" : "chevron.down")
-                                .font(.system(size: 8, weight: .bold))
+                                .font(Theme.plain(8, weight: .bold))
                                 .frame(width: 9)
-                            Text(group.size.title.uppercased())
-                                .font(Theme.label(10, weight: .semibold))
-                                .kerning(1.2)
+                            Text(group.size.title)
                             Spacer(minLength: 4)
                             Text(group.summary)
-                                .font(Theme.label(10))
                         }
-                        .foregroundStyle(Theme.chalkDim)
+                        .font(Theme.body(11, weight: .medium))
+                        .foregroundStyle(Theme.dimChalk(contrast))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 5)
                         .contentShape(Rectangle())
@@ -631,16 +731,19 @@ struct JobRow: View {
     var folded = false
     var press: () -> Void
     @State private var hovering = false
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private var count: Int { job.round.openCount }
+    /// Still inspecting: how far he has got.
+    private var inspecting: Bool { !job.round.rooms.isEmpty && job.round.inspectedCount < job.round.rooms.count }
 
     var body: some View {
         HStack(spacing: 4) {
             Button(action: press) {
                 HStack(spacing: 7) {
                     Image(systemName: open && !folded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(Theme.chalkDim)
+                        .font(Theme.plain(9, weight: .bold))
+                        .foregroundStyle(Theme.dimChalk(contrast))
                         .frame(width: 10)
                     Text(job.displayName)
                         .font(Theme.body(13, weight: open ? .semibold : .medium))
@@ -648,10 +751,10 @@ struct JobRow: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Spacer(minLength: 4)
-                    if open, !job.round.rooms.isEmpty {
-                        Text("\(job.round.inspectedCount)/\(job.round.rooms.count)")
-                            .font(Theme.label(10))
-                            .foregroundStyle(Theme.chalkDim)
+                    if open, inspecting {
+                        Text("\(job.round.inspectedCount) of \(job.round.rooms.count)")
+                            .font(Theme.body(11, weight: .medium))
+                            .foregroundStyle(Theme.dimChalk(contrast))
                             .accessibilityLabel("\(job.round.inspectedCount) of \(job.round.rooms.count) screens inspected")
                     } else if count > 0 {
                         Text("\(count)")
@@ -673,9 +776,9 @@ struct JobRow: View {
             .help(open ? (folded ? "Show this job's screens" : "Hide this job's screens") : "Open this job")
             Menu { actions } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(Theme.plain(12, weight: .semibold))
                     .foregroundStyle(Theme.chalk)
-                    .frame(width: 22, height: 22)
+                    .frame(width: 26, height: 26)
                     .contentShape(Rectangle())
             }
             .menuStyle(.button)
@@ -719,13 +822,14 @@ struct JobRow: View {
 struct RoomRow: View {
     var room: Room
     var selected: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         HStack(spacing: 10) {
             Thumbnail(path: room.imagePath)
                 .frame(width: 44, height: 44)
                 .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Theme.chalk.opacity(0.25), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Theme.tileStroke(contrast, normal: 0.25), lineWidth: 1))
             VStack(alignment: .leading, spacing: 2) {
                 // What the screen is, once he's said; the file's name until then.
                 Text(room.screen ?? room.label)
@@ -746,63 +850,178 @@ struct RoomRow: View {
     }
 
     @ViewBuilder private var status: some View {
-        switch room.state {
-        case .waiting:
-            Text("Waiting").font(Theme.label(10)).foregroundStyle(Theme.chalkDim)
-        case .inspecting:
-            Text("Looking…").font(Theme.label(10)).foregroundStyle(Theme.tape)
-        case .failed:
-            Text("Not inspected").font(Theme.label(10)).foregroundStyle(Theme.minor)
-        case .done:
-            let open = room.openSnags
-            if open.isEmpty {
-                Label("Clean", systemImage: "checkmark")
-                    .font(Theme.label(10, weight: .semibold))
-                    .foregroundStyle(Theme.cleanOnBlueprint)
-            } else {
-                HStack(spacing: 3) {
-                    ForEach(open.prefix(4)) { snag in
-                        Circle().fill(Theme.sticker(snag.severity)).frame(width: 7, height: 7)
+        Group {
+            switch room.state {
+            case .waiting:
+                Text(room.isHeld ? "Stopped" : "Waiting").foregroundStyle(Theme.dimChalk(contrast))
+            case .inspecting:
+                Text("Looking…").foregroundStyle(Theme.tape)
+            case .failed:
+                Text("Not inspected").foregroundStyle(Theme.minor)
+            case .done:
+                let open = room.openSnags
+                if open.isEmpty {
+                    Text("Clean").foregroundStyle(Theme.cleanOnBlueprint)
+                } else {
+                    HStack(spacing: 3) {
+                        ForEach(open.prefix(4)) { snag in
+                            Circle().fill(Theme.sticker(snag.severity)).frame(width: 7, height: 7)
+                        }
+                        Text("\(open.count) \(open.count == 1 ? "snag" : "snags")")
+                            .foregroundStyle(Theme.dimChalk(contrast))
+                            .padding(.leading, 2)
                     }
-                    Text("\(open.count) \(open.count == 1 ? "snag" : "snags")")
-                        .font(Theme.label(10))
-                        .foregroundStyle(Theme.chalkDim)
-                        .padding(.leading, 2)
                 }
             }
         }
+        .font(Theme.body(11, weight: .medium))
     }
 }
 
+/// A small copy of a screenshot for the sidebar. Made off the main thread and shown when it's ready;
+/// made at once when drawing to an image, where nothing waits.
 struct Thumbnail: View {
     var path: String
+    @Environment(\.drawingToImage) private var drawingToImage
+    @State private var loaded: NSImage?
 
     var body: some View {
-        if let image = ImageCache.image(at: path) {
-            Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
-        } else {
-            Rectangle().fill(Color.white.opacity(0.08))
+        let image = loaded ?? ImageCache.cachedThumbnail(at: path) ?? (drawingToImage ? ImageCache.thumbnailNow(at: path) : nil)
+        Group {
+            if let image {
+                Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+            } else {
+                Rectangle().fill(Theme.chalkFill)
+            }
+        }
+        .task(id: path) {
+            loaded = nil
+            guard !drawingToImage, ImageCache.cachedThumbnail(at: path) == nil else { return }
+            loaded = await ImageCache.thumbnail(at: path)
         }
     }
 }
 
 enum ImageCache {
-    /// Full-size screenshots are large once drawn; keep a bounded number rather than every one ever shown.
-    private static let cache: NSCache<NSString, NSImage> = {
+    /// The sidebar's thumbnails are 44 points square, filled: their short edge is made this many pixels
+    /// (44 at 2x, and a little over), then cropped to the square the sidebar shows.
+    static let thumbnailPixels: CGFloat = 96
+    /// The most decoded on the way, so a very tall page doesn't make a large one even for a moment.
+    static let thumbnailMaxPixels: CGFloat = 2048
+
+    /// Full-size screenshots are large once drawn; only the stage needs them, and only a few.
+    private static let full: NSCache<NSString, NSImage> = {
         let cache = NSCache<NSString, NSImage>()
-        cache.countLimit = 48
+        cache.countLimit = 3
         return cache
     }()
 
-    static func image(at path: String) -> NSImage? {
-        if let hit = cache.object(forKey: path as NSString) { return hit }
+    private final class Small {
+        let image: NSImage
+        let modified: Date?
+        init(image: NSImage, modified: Date?) { self.image = image; self.modified = modified }
+    }
+
+    private static let small: NSCache<NSString, Small> = {
+        let cache = NSCache<NSString, Small>()
+        cache.countLimit = 600
+        return cache
+    }()
+
+    /// The screenshot at full size, for the stage.
+    static func stageImage(at path: String) -> NSImage? {
+        if let hit = full.object(forKey: path as NSString) { return hit }
         guard let image = NSImage(contentsOfFile: path) else { return nil }
-        cache.setObject(image, forKey: path as NSString)
+        full.setObject(image, forKey: path as NSString)
         return image
+    }
+
+    private static func modified(_ path: String) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
+    }
+
+    /// A thumbnail already made from the file as it is now.
+    static func cachedThumbnail(at path: String) -> NSImage? {
+        guard let hit = small.object(forKey: path as NSString), hit.modified == modified(path) else { return nil }
+        return hit.image
+    }
+
+    /// Made on the spot, for drawing to an image.
+    static func thumbnailNow(at path: String) -> NSImage? {
+        let date = modified(path)
+        guard let cg = makeThumbnail(path) else { return nil }
+        return keep(cg, path: path, modified: date)
+    }
+
+    /// Made off the main thread.
+    @MainActor static func thumbnail(at path: String) async -> NSImage? {
+        let date = modified(path)
+        let made = await Task.detached(priority: .utility) { Box(image: makeThumbnail(path)) }.value
+        guard !Task.isCancelled, let cg = made.image else { return nil }
+        return keep(cg, path: path, modified: date)
+    }
+
+    private struct Box: @unchecked Sendable { let image: CGImage? }
+
+    private static func keep(_ cg: CGImage, path: String, modified: Date?) -> NSImage {
+        let image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        small.setObject(Small(image: image, modified: modified), forKey: path as NSString)
+        return image
+    }
+
+    /// Decodes only as many pixels as the thumbnail needs, never the whole screenshot.
+    nonisolated private static func makeThumbnail(_ path: String) -> CGImage? {
+        let url = URL(fileURLWithPath: path) as CFURL
+        guard let source = CGImageSourceCreateWithURL(url, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        var longest = thumbnailPixels
+        if let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+           let width = properties[kCGImagePropertyPixelWidth] as? CGFloat,
+           let height = properties[kCGImagePropertyPixelHeight] as? CGFloat,
+           min(width, height) > 0 {
+            longest = min(thumbnailPixels * max(width, height) / min(width, height), thumbnailMaxPixels)
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: Int(longest.rounded()),
+        ]
+        guard let made = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        // Only the middle square shows, as the sidebar fills its square with it.
+        let side = min(made.width, made.height)
+        let square = CGRect(x: (made.width - side) / 2, y: (made.height - side) / 2, width: side, height: side)
+        // Drawn into a bitmap of its own: a cropped image would keep the whole decoded one alive.
+        guard let cropped = made.cropping(to: square),
+              let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return made }
+        context.draw(cropped, in: CGRect(x: 0, y: 0, width: side, height: side))
+        return context.makeImage() ?? made
     }
 
     /// The file may have been replaced; read it again next time.
     static func forget(_ path: String) {
-        cache.removeObject(forKey: path as NSString)
+        full.removeObject(forKey: path as NSString)
+        small.removeObject(forKey: path as NSString)
+    }
+}
+
+/// States the offline render shows that the model only reaches in a real launch (a jobs file it may
+/// not save over, a first inspection waiting for the go-ahead). Never set in the app.
+struct RenderPreview {
+    var banner: String?
+    var goAhead = false
+    /// The snag list's dismissed snags shown, not folded away.
+    var dismissedOpen = false
+}
+
+private struct RenderPreviewKey: EnvironmentKey {
+    static let defaultValue = RenderPreview()
+}
+
+extension EnvironmentValues {
+    var renderPreview: RenderPreview {
+        get { self[RenderPreviewKey.self] }
+        set { self[RenderPreviewKey.self] = newValue }
     }
 }

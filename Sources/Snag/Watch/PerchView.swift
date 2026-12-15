@@ -59,9 +59,9 @@ struct PerchView: View {
             LookingDots(moving: !reduceMotion && !drawingToImage)
         case .found(let count, let major):
             // The sticker has room for two digits.
-            Sticker(number: min(count, 99), colour: major ? Theme.major : Theme.minor, size: 22)
+            Sticker(number: min(count, 99), severity: major ? .major : .minor, size: 22)
         case .clean:
-            Sticker(number: 0, colour: Theme.fixed, size: 20, ticked: true)
+            Sticker.clean(size: 20)
         case .paused:
             PauseMark()
         }

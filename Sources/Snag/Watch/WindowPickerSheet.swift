@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import SnagCore
 
 /// Pick the window he should follow. On paper, like the snag list.
 struct WindowPickerSheet: View {
@@ -9,6 +10,7 @@ struct WindowPickerSheet: View {
     @State private var entries: [WindowList.Entry]
     @State private var selected: WindowList.Entry.ID?
     @State private var allowed: Bool
+    @AppStorage("watchAutomatically") private var watchAutomatically = false
 
     /// `entries` and `allowed` are only given when drawing the sheet to an image.
     init(entries: [WindowList.Entry]? = nil, allowed: Bool? = nil,
@@ -38,14 +40,12 @@ struct WindowPickerSheet: View {
     private var header: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("FOLLOW ME")
-                    .font(Theme.label(11, weight: .bold))
-                    .kerning(1.6)
-                    .foregroundStyle(Theme.inkDim)
                 Text("Which window should he watch?")
                     .font(Theme.body(15, weight: .semibold))
                     .foregroundStyle(Theme.ink)
-                Text("Use the window as normal. Each time its screen changes and settles, he takes a picture and inspects it.")
+                Text(watchAutomatically
+                     ? "Use the window as normal. Each new screen it settles on is inspected, up to \(Preferences.screenLimit) at a time."
+                     : "He sits on top of the window. Click him when a screen is ready and he inspects it.")
                     .font(Theme.body(12))
                     .foregroundStyle(Theme.inkDim)
                     .fixedSize(horizontal: false, vertical: true)
@@ -98,7 +98,7 @@ struct WindowPickerSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(allowed
-                     ? "He only takes pictures of the window you pick. Each new screen goes to Claude to be inspected."
+                     ? "He only takes pictures of this window. Each screen he inspects is one Claude Code call, \(WebShot.costEstimate(screens: 1))."
                      : "Snag doesn't have Screen Recording permission yet. macOS asks the first time you watch a window. If you turned it down, turn it on in System Settings, then reopen Snag.")
                     .font(Theme.body(11))
                     .foregroundStyle(Theme.inkDim)

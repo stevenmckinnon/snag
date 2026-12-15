@@ -32,6 +32,8 @@ struct SettingsView: View {
             notSnagsTab.tabItem { Label("Not a snag", systemImage: "hand.thumbsdown") }
         }
         .frame(width: 560, height: 420)
+        // Dark like the rest of the app.
+        .preferredColorScheme(.dark)
     }
 
     private var general: some View {
@@ -49,11 +51,11 @@ struct SettingsView: View {
             Text("Off: he sits on the window and inspects a screen when you click him. On: he looks at the window twice a second and inspects each new screen you land on, which can slow the app you're using. Takes effect the next time you watch a window.")
                 .font(.callout).foregroundStyle(.secondary)
 
-            Stepper("At most \(screenLimit) new screens at a time", value: $screenLimit, in: 5...200, step: 5)
+            Stepper("At most \(screenLimit) new screens at a time", value: $screenLimit, in: Preferences.screenLimitRange, step: 5)
             Text("Automatic watching pauses after this many new screens, and a big folder of screenshots goes on this many at a time, so nothing runs up usage while you're not looking.")
                 .font(.callout).foregroundStyle(.secondary)
 
-            LabeledContent("Rulings kept") {
+            LabeledContent("Decisions kept to test him against") {
                 Text(RulingStore.tally(model.rulings.load())).foregroundStyle(.secondary)
             }
             Text("Each Fixed, Not a snag and \"He missed one\" is kept with its screenshot, so a change to his rules or model can be marked against what you decided.")
@@ -69,7 +71,9 @@ struct SettingsView: View {
                     Button("Choose…") { model.chooseProject() }
                 }
             }
-            Text("Agents are told this is where the job's code is, and \"Hand to Claude Code\" opens Terminal here. Every job has its own.")
+            Text(handOverInTerminal
+                 ? "Agents are told this is where the job's code is, and \"Hand to Claude Code\" opens Terminal here. Every job has its own."
+                 : "Agents are told this is where the job's code is. Every job has its own.")
                 .font(.callout).foregroundStyle(.secondary)
 
             if updater.isAvailable {
@@ -116,7 +120,7 @@ struct SettingsView: View {
                      ? "A connected agent can ask him to capture and inspect a web page, or what a running simulator is showing, and to look again after it has fixed something, so a round runs without you carrying snags back and forth. You still rule on what's left. Each screen is a Claude Code call on your account."
                      : "An agent can read snags and report fixes. Capturing, inspecting and looking again stay with you.")
                     .font(.callout).foregroundStyle(.secondary)
-                Stepper("At most \(agentScreenLimit) screens a job before you're asked", value: $agentScreenLimit, in: 5...200, step: 5)
+                Stepper("At most \(agentScreenLimit) screens a job before you're asked", value: $agentScreenLimit, in: AgentWork.limitRange, step: 5)
                     .disabled(!agentsMayInspect)
                 Text("About \(WebShot.costEstimate(screens: agentScreenLimit)) at most. After that he refuses the agent until you allow more on the job's snag list. Handing a job over starts the count again.")
                     .font(.callout).foregroundStyle(.secondary)
@@ -152,13 +156,13 @@ struct SettingsView: View {
                 .font(.callout).foregroundStyle(.secondary)
             TextEditor(text: $taste)
                 .accessibilityLabel("What counts as a snag")
-                .font(.system(size: 12))
+                .font(Theme.plain(12))
                 .scrollContentBackground(.hidden)
                 .padding(6)
                 .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: .separatorColor)))
             if let tasteProblem {
-                Text(tasteProblem).font(.callout).foregroundStyle(Theme.major)
+                Text(tasteProblem).font(.callout).foregroundStyle(Theme.majorText)
             }
             HStack {
                 Button("Use the built-in list") {
@@ -222,7 +226,7 @@ struct SettingsView: View {
                         DisclosureGroup {
                             ForEach(Array(group.lines.enumerated()), id: \.offset) { _, line in
                                 HStack(alignment: .top) {
-                                    Text(line).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+                                    Text(line).font(Theme.plain(12)).fixedSize(horizontal: false, vertical: true)
                                     Spacer()
                                     Button("Forget") {
                                         try? model.notSnags.forget(line, jobID: group.jobID)
@@ -233,7 +237,7 @@ struct SettingsView: View {
                             }
                         } label: {
                             HStack {
-                                Text(group.name).font(.system(size: 13, weight: .semibold))
+                                Text(group.name).font(Theme.plain(13, weight: .semibold))
                                 Text("\(group.lines.count)").foregroundStyle(.secondary)
                                 if group.jobID == nil {
                                     Text("from before jobs; he isn't reminded of these").font(.callout).foregroundStyle(.secondary)
@@ -250,7 +254,7 @@ struct SettingsView: View {
                 }
                 HStack {
                     if let sumProblem {
-                        Text(sumProblem).font(.callout).foregroundStyle(Theme.major).fixedSize(horizontal: false, vertical: true)
+                        Text(sumProblem).font(.callout).foregroundStyle(Theme.majorText).fixedSize(horizontal: false, vertical: true)
                     } else if let added {
                         Text("Added \(added) to What's a snag. He follows \(added == 1 ? "it" : "them") from the next inspection.")
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -295,7 +299,7 @@ struct SettingsView: View {
                     Toggle(isOn: Binding(get: { chosen.contains(proposal.rule) },
                                          set: { if $0 { chosen.insert(proposal.rule) } else { chosen.remove(proposal.rule) } })) {
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(proposal.rule).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+                            Text(proposal.rule).font(Theme.plain(12)).fixedSize(horizontal: false, vertical: true)
                             Text("From \(proposal.covers) of your dismissals").font(.caption).foregroundStyle(.secondary)
                         }
                     }

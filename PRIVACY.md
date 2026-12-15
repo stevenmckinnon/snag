@@ -53,14 +53,18 @@ All of it stays on your Mac, in your user account:
 
 | What | Where |
 | --- | --- |
-| Jobs: their screens, snags, your rulings on them, house rules, project folder | `~/Library/Application Support/Snag/jobs.json` |
+| Jobs: their screens, snags (his and any you raise yourself), your rulings on them, house rules, project folder, each sign-off (its date and counts), and for each screen a fingerprint (SHA-256) of its screenshot as he last saw it | `~/Library/Application Support/Snag/jobs.json` |
+| A copy of a jobs, "Not a snag" or rulings file as it was, kept before Snag saves over one it couldn't fully read | beside that file, named like `jobs unreadable <date>.json` |
+| A lock file, so two copies of Snag don't write the same jobs (empty) | `~/Library/Application Support/Snag/Snag.lock` |
 | Screens he captured himself (watched windows, web pages, simulators) | `~/Library/Application Support/Snag/captures/` |
 | "Not a snag" rulings | `~/Library/Application Support/Snag/not-snags.json` |
-| Every Fixed, Not a snag and "He missed one", each with a copy of its screenshot | `~/Library/Application Support/Snag/rulings/` |
-| What agents reported and asked for | `~/Library/Application Support/Snag/inbox/` and `requests/` |
+| Every Fixed, Not a snag and snag you added yourself, each with a copy of its screenshot | `~/Library/Application Support/Snag/rulings/` |
+| What agents reported and asked for (a report Snag couldn't read is moved to `inbox/unreadable/`) | `~/Library/Application Support/Snag/inbox/` and `requests/` |
 | Empty working folders for Claude calls, the last job sheet, the hand-over script | the same folder (`work/`, `job-sheet.md`, `Hand to Claude Code.command`) |
 | Your "What's a snag" list, once you change it | `~/Library/Application Support/Snag/taste.md` |
 | Settings, and Sparkle's update settings | the app's preferences (`~/Library/Preferences/uk.co.stevenmckinnon.snag.plist`) |
 | Site sign-ins | Snag's own WebKit storage (`~/Library/WebKit/uk.co.stevenmckinnon.snag`, `~/Library/HTTPStorages/uk.co.stevenmckinnon.snag`) |
+
+**Reports.** File › Export Report… writes one HTML file where you choose and nowhere else. It holds downscaled copies of the job's screenshots, every snag's text, and any web address or simulator name kept with a screen. It loads nothing from the web when opened. Who sees it after that is up to you.
 
 Screenshots you added from your own files stay where they are; Snag keeps their paths. Deleting a job removes it from `jobs.json`. To remove everything Snag has kept, delete the `Snag` folder, the preferences file and the two WebKit folders.
