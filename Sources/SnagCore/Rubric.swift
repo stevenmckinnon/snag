@@ -33,6 +33,12 @@ public struct Rubric: Sendable {
     - Materials: a bar over artwork blends into it. No hard bands, smears or muddy tints.
     """
 
+    /// What the edge of a capture may cut without it being a fault. Only the cut is excused, and only where
+    /// content really carries on: a lone title or control cut at a side is overflow, on any kind of capture.
+    public static let edgeRule = """
+    The screenshot may be one part of something bigger: one screen of a long page, or a window scrolled part-way. What is cut by the top or bottom edge of the image carries on past it, and so does a list or carousel of like items that runs off a side. Being cut there is not a snag; anything else wrong in the part you can see still is. A single title, label, button or control cut off at a side edge is different: it has not been made to fit, and is a snag.
+    """
+
     public static let schema = """
     {"type":"object","properties":{"screen":{"type":"string"},"snags":{"type":"array","items":{"type":"object","properties":{"title":{"type":"string"},"detail":{"type":"string"},"severity":{"type":"string","enum":["major","minor"]},"box":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"w":{"type":"number"},"h":{"type":"number"}},"required":["x","y","w","h"]}},"required":["title","detail","severity","box"]}}},"required":["screen","snags"]}
     """
@@ -49,7 +55,7 @@ public struct Rubric: Sendable {
         Rules:
         - Report only what is visibly wrong in this image. No feature ideas, no opinions on the copy, nothing about demo content.
         - Photos, video frames, posters and artwork shown inside the interface are content, not interface. Don't snag what is in them (a line, a pattern, a timecode, colours in the picture); do snag how the interface frames, crops or covers them.
-        - The screenshot may be one part of something bigger: one screen of a long page, or a window scrolled part-way. What is cut by any edge of the image, top, bottom or side, carries on past it and is not a snag; nor is a card or row half shown where a list or carousel runs off the screen. Judge only what is in full view.
+        - \(Rubric.edgeRule)
         - At most \(Rubric.maxSnagsPerRoom) snags, most noticeable first. Fewer is better. If the screen is fine, return an empty list; a clean screen is a normal result.
         - Each snag names the element and says what is wrong with it.
         - `title`: under 8 words. `detail`: one or two plain sentences.

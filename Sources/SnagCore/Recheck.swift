@@ -29,6 +29,7 @@ public enum Recheck {
 
         - `sameScreen`: false if this is plainly a different screen from the one described. Then return an empty `stillThere`.
         - `stillThere`: the numbers of the snags that are still visible. Leave a number out only if you can see it has been fixed. If you can't tell, it is still there.
+        - One exception: a snag that was only about something being cut by the top or bottom edge of the image, or about a list or carousel running off a side, was the edge of the capture and never a fault. Leave its number out. A single title, label, button or control cut off at a side edge is still a fault.
         """
     }
 

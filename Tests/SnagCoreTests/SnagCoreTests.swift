@@ -72,9 +72,15 @@ final class SnagCoreTests: XCTestCase {
         let plain = Rubric().prompt(imagePath: "/shots/home.png")
         XCTAssertTrue(plain.contains("/shots/home.png"))
         XCTAssertFalse(plain.contains("not snags"))
-        // A slice further down a page is cut at the top as well as the bottom, and a watched window at
-        // any edge: none of that is a snag.
-        XCTAssertTrue(plain.contains("any edge of the image, top, bottom or side"))
+        // A slice further down a page is cut at the top as well as the bottom, and a carousel at a side:
+        // the cut is not a snag. What else is wrong in the visible part is, and so is a lone title or
+        // control that overflows a side (a simulator screenshot is the whole screen).
+        XCTAssertTrue(plain.contains(Rubric.edgeRule))
+        for words in ["top or bottom edge", "list or carousel", "anything else wrong in the part you can see still is", "cut off at a side edge"] {
+            XCTAssertTrue(Rubric.edgeRule.contains(words), words)
+        }
+        XCTAssertFalse(Rubric.edgeRule.contains("any edge"))
+        XCTAssertFalse(Rubric.edgeRule.contains("only what is in full view"))
 
         let many = (1...60).map { "dismissed \($0)" }
         let taught = Rubric(notSnags: many).prompt(imagePath: "/shots/home.png")
