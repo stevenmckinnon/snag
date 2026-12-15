@@ -3,6 +3,21 @@
     <channel>
         <title>Snag</title>
         <item>
+            <title>0.3.3</title>
+            <pubDate>Tue, 15 Dec 2026 13:32:07 GMT</pubDate>
+            <link>https://github.com/stevenmckinnon/snag/releases/tag/v0.3.3</link>
+            <sparkle:version>0.3.3</sparkle:version>
+            <sparkle:shortVersionString>0.3.3</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[I've stopped blaming things for where the screenshot ends.
+
+- **The edge of the screenshot isn't a snag.** A heading cut by the top of a slice from further down a long page, a window scrolled part-way, a carousel that runs off the side: that's where the picture stops, not a fault. Before, I only let the bottom edge off.
+- **Things that don't fit are still snags.** A title or a button cut off at the side hasn't been made to fit, and I'll say so. Anything else wrong with something half in view still counts too.
+- **Old edge snags clear by themselves.** If I raised one before this, the next look again ticks it off.
+]]></description>
+            <enclosure url="https://github.com/stevenmckinnon/snag/releases/download/v0.3.3/Snag-0.3.3.dmg" length="7213938" type="application/octet-stream" sparkle:edSignature="Zt4plZDlxgB9/nfU5JOOS2eeQz/CV5zNC2yUuIttN8c2Q4BQ54ZztHfnmc9uuPJOfJg5heDBZWoArcBNIwo1AQ=="/>
+        </item>
+        <item>
             <title>0.3.2</title>
             <pubDate>Sun, 06 Dec 2026 23:04:06 GMT</pubDate>
             <link>https://github.com/stevenmckinnon/snag/releases/tag/v0.3.2</link>

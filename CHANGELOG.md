@@ -4,6 +4,8 @@ All notable changes to Snag. Versions follow `VERSION`. Release builds use the v
 
 ## Unreleased
 
+## 0.3.3 (2026-12-15)
+
 - Fixed: he no longer raises things that are only cut off by the top or bottom edge of the screenshot (the top of a lower slice of a long page, or a window scrolled part-way), or a list or carousel that runs off the side. Before, only the bottom edge was excused. A title or control that overflows the side is still a snag, and a look again now clears old snags that were only about the edge.
 - For developers: `swift test` runs on GitHub's macOS runners on pull requests and pushes to main (`.github/workflows/test.yml`). The package now says it needs Swift 6.2.
 
