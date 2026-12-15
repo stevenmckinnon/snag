@@ -24,8 +24,10 @@ struct ClipboardView: View {
     /// The empty part of the sheet below the last row holds the whole stamp, turned as it is drawn.
     private var stampFits: Bool {
         guard stampSize != .zero, contentBottom.isFinite else { return false }
-        let angle = SignedOffStamp.angle.radians
-        let height = stampSize.width * abs(sin(angle)) + stampSize.height * abs(cos(angle))
+        // Typed as Double: an older compiler can't choose between the Double and CGFloat `sin` here.
+        let angle: Double = SignedOffStamp.angle.radians
+        let sine: Double = sin(angle), cosine: Double = cos(angle)
+        let height = stampSize.width * CGFloat(abs(sine)) + stampSize.height * CGFloat(abs(cosine))
         return listHeight - contentBottom >= height + Self.stampBottom + Self.stampClearance
     }
 
