@@ -35,15 +35,51 @@ enum Launcher {
                 if open.terminationStatus == 0 { return }
             }
         }
+        // One copy at a time on one support folder, or two would save over each other's jobs. A copy
+        // that is quitting (an update, a reopen) lets go a moment later, so it is given a few seconds.
+        // Taken here, after the clean relaunch above: the copy that hands over never holds it.
+        switch InstanceLock.acquire(in: AppFolders.support, wait: 3) {
+        case .acquired(let lock):
+            instanceLock = lock
+        case .held(let pid):
+            // Another copy is open on these jobs: bring it forward and go.
+            DistributedNotificationCenter.default().postNotificationName(InstanceLock.comeForward, object: AppFolders.support.path,
+                                                                         userInfo: nil, deliverImmediately: true)
+            if let pid, let other = NSRunningApplication(processIdentifier: pid) { other.activate() }
+            return
+        case .unavailable:
+            break
+        }
         // Settings from before the bundle identifier changed (0.3.0), once.
         SettingsCarryOver.run(bundleID: Bundle.main.bundleIdentifier)
         SnagApp.main()
+    }
+
+    /// Held for as long as the app runs; the system lets go of it when the process ends.
+    nonisolated(unsafe) private static var instanceLock: InstanceLock?
+}
+
+/// True when the main window is the one in front. The Snags menu's rulings and the moving about act on
+/// its selected snag, so they stand aside in Settings and the sign-in window, whose keys are their own.
+struct SnagMainWindowKey: FocusedValueKey {
+    typealias Value = Bool
+}
+
+extension FocusedValues {
+    /// Set by the main window's root view (`.focusedSceneValue(\.snagMainWindow, true)`).
+    var snagMainWindow: Bool? {
+        get { self[SnagMainWindowKey.self] }
+        set { self[SnagMainWindowKey.self] = newValue }
     }
 }
 
 struct SnagApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel()
+    /// The main window is in front: see `FocusedValues.snagMainWindow`.
+    @FocusedValue(\.snagMainWindow) private var mainWindowFocused
+    /// The hand-over setting, so the menu says where the snags go.
+    @AppStorage("handOverInTerminal") private var handOverInTerminal = false
 
     var body: some Scene {
         Window("Snag", id: "main") {
@@ -56,16 +92,75 @@ struct SnagApp: App {
         .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
             CommandGroup(after: .appInfo) { UpdateCommands(updater: .shared) }
+            // Undo and Redo named for what they undo ("Undo Fixed"), from whatever has the keys.
+            CommandGroup(replacing: .undoRedo) {
+                Button(model.undoMenuTitle) { model.undoFromMenu() }.keyboardShortcut("z")
+                    .disabled(!model.canUndo)
+                Button(model.redoMenuTitle) { model.redoFromMenu() }.keyboardShortcut("z", modifiers: [.command, .shift])
+                    .disabled(!model.canRedo)
+            }
             CommandGroup(replacing: .newItem) {
-                Button("Add Screenshots…") { model.choose() }.keyboardShortcut("o")
-                Button("Capture Running Simulators") { model.captureSimulators() }.keyboardShortcut("k")
-                Button("Sign In to a Site…") { WebSignInWindow.show() }
-                Button("Sign Out of All Sites") { Task { await WebSession.forget() } }
+                Button("New Job") { model.newJob() }.keyboardShortcut("n")
+                    .disabled(!model.canStartNewJob)
                 Divider()
-                Button("Copy Job Sheet") { model.copyJobSheet() }.keyboardShortcut("c", modifiers: [.command, .shift])
-                Button("Hand to Claude Code") { model.handToClaude() }.keyboardShortcut("h", modifiers: [.command, .shift])
+                // ⌃⌘W: ⇧⌘W and ⌥⌘W are the system's own.
+                Button("Watch a Window…") { model.watchAWindow() }.keyboardShortcut("w", modifiers: [.command, .control])
+                    .disabled(model.sheetIsUp)
+                Button("Add Screenshots…") { model.choose() }.keyboardShortcut("o")
+                    .disabled(model.sheetIsUp)
+                Button("Inspect a Web Page…") { model.inspectAWebPage() }.keyboardShortcut("l")
+                    .disabled(model.sheetIsUp)
+                Button("Capture Simulators") { model.captureSimulators() }.keyboardShortcut("k")
+                    .disabled(model.sheetIsUp)
+                Divider()
+                Button("Stop Inspecting") { model.stopInspecting() }.keyboardShortcut(".", modifiers: [.command])
+                    .disabled(!model.canStopInspecting || model.sheetIsUp)
+                Button("Carry On Inspecting") { model.carryOnInspecting() }.keyboardShortcut(".", modifiers: [.command, .shift])
+                    .disabled(!model.isHeld)
                 Button("Try Failed Screens Again") { model.retryFailed() }
-                Button("Stop Watching") { model.stopWatching() }.keyboardShortcut(".", modifiers: [.command])
+                    .disabled(!model.canRetryFailed)
+                Button("Stop Watching") { model.stopWatching() }.keyboardShortcut(".", modifiers: [.command, .option])
+                    .disabled(!model.isWatching)
+                Divider()
+                Button("Copy Snag List as Markdown") { model.copyJobSheet() }.keyboardShortcut("c", modifiers: [.command, .shift])
+                    .disabled(!model.canCopySnagList)
+                Button(handOverInTerminal ? "Hand to Claude Code" : "Hand to Your Agent") { model.handToClaude() }
+                    .keyboardShortcut("h", modifiers: [.command, .shift])
+                    .disabled(!model.canCopySnagList)
+                Button("Export Report…") { model.exportReport() }
+                    .keyboardShortcut("e", modifiers: [.command, .shift])
+                    .disabled(!model.canExportReport || model.sheetIsUp)
+                Divider()
+                Button("Sign In to a Site…") { WebSignInWindow.show() }
+                Button("Sign Out of All Sites…") { model.signOutOfEverySite() }
+            }
+            CommandMenu("Snags") {
+                // Only with the main window in front and nothing being typed into: these act on its
+                // selected snag, and their keys (⌫, ↩, arrows) belong to any other window or field.
+                let off = mainWindowFocused != true || model.sheetIsUp
+                Button("Next Snag") { model.selectNextSnag() }.keyboardShortcut("]")
+                    .disabled(model.round.openCount == 0 || off)
+                Button("Previous Snag") { model.selectPreviousSnag() }.keyboardShortcut("[")
+                    .disabled(model.round.openCount == 0 || off)
+                Button("Next Screen") { model.selectNextScreen() }.keyboardShortcut(.downArrow)
+                    .disabled(!model.canMoveBetweenScreens || off)
+                Button("Previous Screen") { model.selectPreviousScreen() }.keyboardShortcut(.upArrow)
+                    .disabled(!model.canMoveBetweenScreens || off)
+                Divider()
+                Button("Fixed") { model.markSelectedFixed() }.keyboardShortcut(.return)
+                    .disabled(!model.canMarkSelectedFixed || off)
+                Button("Not a Snag") { model.dismissSelected() }.keyboardShortcut(.delete)
+                    .disabled(!model.canDismissSelected || off)
+                Button("Reopen") { model.reopenSelected() }.keyboardShortcut(.delete, modifiers: [.command, .shift])
+                    .disabled(!model.canReopenSelected || off)
+                Divider()
+                Button("Look Again") { model.lookAgainAtSelected() }.keyboardShortcut("r")
+                    .disabled(!model.canLookAgain || off)
+                Button("Add a Snag…") { model.startAddingSnag() }.keyboardShortcut("a", modifiers: [.command, .shift])
+                    .disabled(!model.canAddSnag || off)
+                // ⌥⌘S: ⇧⌘S is Save As.
+                Button("Sign Off") { model.signOff() }.keyboardShortcut("s", modifiers: [.command, .option])
+                    .disabled(!model.canSignOff || off)
             }
             CommandGroup(replacing: .help) {
                 Button("Show His Sample Screen") { model.showSample() }
@@ -90,6 +185,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Set by the model: true while he's watching a window from his perch.
     @MainActor static var isWatching: () -> Bool = { false }
+    /// Set by the model: stops the calls running and makes the last save.
+    @MainActor static var beforeQuit: () -> Void = {}
+
+    func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated { Self.beforeQuit() }
+    }
 
     /// Closing the window quits Snag, unless he's watching: then he stays on his perch, and clicking
     /// him (or the Dock icon) brings the window back.
@@ -99,35 +200,106 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 /// Draws the main window with made-up findings, for checking the design without driving the app.
+/// `--state held|readonly|dismissed|cost|agent|stop|addsnag|ownersnag|signedoff` puts it in one of the states a real launch reaches
+/// only by inspecting, and `--size WxH` sets the window's size. Sample data only: no calls are made.
 enum DevRender {
+    enum State: String, CaseIterable {
+        case held, readonly, dismissed, cost, agent, stop, addsnag, ownersnag, signedoff
+    }
+
     @MainActor
-    static func render(to output: String, screenshots: [String]) {
+    static func render(to output: String, screenshots: [String], state: State? = nil, size: CGSize = CGSize(width: 1180, height: 760)) {
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("snag-render-\(UUID().uuidString)")
         let model = AppModel(notSnags: NotSnagStore(file: scratch.appendingPathComponent("not-snags.json")),
                              store: JobStore(file: scratch.appendingPathComponent("jobs.json"), legacy: WalkRoundStore(file: scratch.appendingPathComponent("walk-round.json"))), restore: false)
+        var preview = RenderPreview()
+        let draft = SnagDraft()
         if !screenshots.isEmpty {
-            let samples: [[Snag]] = [
-                [
-                    Snag(title: "Gap between icon and title", detail: "The title sits far from its icon, so they don't read as one header.", severity: .major, box: Box(x: 0.15, y: 0.36, w: 0.5, h: 0.2)),
-                    Snag(title: "Subtitle out of line with title", detail: "The subtitle starts back under the icon. The title and subtitle share no left edge.", severity: .minor, box: Box(x: 0.1, y: 0.6, w: 0.7, h: 0.16)),
-                    Snag(title: "Cramped against the bottom edge", detail: "Far less padding below the subtitle than above the title.", severity: .minor, box: Box(x: 0.5, y: 0.8, w: 0.3, h: 0.15), status: .fixed),
-                ],
-                [],
+            var first = [
+                Snag(title: "Gap between icon and title", detail: "The title sits far from its icon, so they don't read as one header.", severity: .major, box: Box(x: 0.15, y: 0.36, w: 0.5, h: 0.2)),
+                Snag(title: "Subtitle out of line with title", detail: "The subtitle starts back under the icon. The title and subtitle share no left edge.", severity: .minor, box: Box(x: 0.1, y: 0.6, w: 0.7, h: 0.16)),
+                Snag(title: "Cramped against the bottom edge", detail: "Far less padding below the subtitle than above the title.", severity: .minor, box: Box(x: 0.5, y: 0.8, w: 0.3, h: 0.15), status: .fixed),
             ]
-            model.round.rooms = screenshots.enumerated().map { index, path in
-                var room = Room(imagePath: path, screen: index == 0 ? "iPhone, Settings sources" : "Apple TV, Home", state: .done)
-                room.snags = samples[min(index, samples.count - 1)]
+            switch state {
+            case .dismissed:
+                first += [
+                    Snag(title: "Badge colour differs from the tab bar", detail: "The badge is a lighter red than the tab bar's.", severity: .minor, box: Box(x: 0.7, y: 0.1, w: 0.1, h: 0.05), status: .notASnag),
+                    Snag(title: "Chevron sits low in its row", detail: "The chevron's centre is below the label's.", severity: .minor, box: Box(x: 0.85, y: 0.5, w: 0.05, h: 0.05), status: .notASnag),
+                ]
+                preview.dismissedOpen = true
+            case .ownersnag:
+                first.append(Snag(title: "Water all button too close to the list", detail: "It sits right under Turn the fern, with less room than between the rows.", severity: .minor,
+                                  box: Box.around(x: 0.5, y: 0.78), raisedByOwner: true))
+                first.append(Snag(title: "Whole screen feels too bright at night", detail: "", severity: .minor, box: .whole, raisedByOwner: true))
+            case .signedoff:
+                for index in first.indices { first[index].status = .fixed }
+                first[1].status = .notASnag
+            case .agent:
+                first[0].claim = "Moved the title next to the icon with an 8pt gap."
+                first[1].query = "The subtitle is indented on purpose, to line up with the list below it."
+            default: break
+            }
+            // Held and cost states need more than one screen to show the rest waiting.
+            let shots = screenshots.count == 1 && (state == .held || state == .cost) ? Array(repeating: screenshots[0], count: 3) : screenshots
+            model.round.rooms = shots.enumerated().map { index, path in
+                var room = Room(imagePath: path, screen: index == 0 ? "iPhone, Settings sources" : "Apple TV, Home \(index)", state: .done)
+                room.snags = index == 0 ? first : []
                 return room
             }
             if model.round.rooms.count > 2 { model.round.rooms[2].state = .inspecting }
             model.selectedRoom = model.round.rooms.first?.id
             model.selectedSnag = model.round.rooms.first?.snags.first?.id
             model.says = SnailLines.found(2, rooms: 1)
+            switch state {
+            case .held:
+                for index in model.round.rooms.indices.dropFirst() {
+                    model.round.rooms[index].state = .waiting
+                    model.round.rooms[index].snags = []
+                    model.round.rooms[index].held = true
+                }
+                model.selectedRoom = model.round.rooms.dropFirst().first?.id
+                model.selectedSnag = nil
+                model.says = SnailLines.stopped(model.heldCount)
+            case .cost:
+                for index in model.round.rooms.indices {
+                    model.round.rooms[index].state = .waiting
+                    model.round.rooms[index].snags = []
+                }
+                model.selectedSnag = nil
+                preview.goAhead = true
+                model.says = SnailLines.beforeILook
+            case .stop:
+                if model.round.rooms.count > 1 { model.round.rooms[1].state = .inspecting }
+            case .addsnag:
+                if let room = model.round.rooms.first?.id {
+                    draft.start(on: room)
+                    draft.update(room) {
+                        $0.title = "Fern card taller than the others"
+                        $0.detail = "Its name sits lower than Monstera and Basil."
+                        $0.point = CGPoint(x: 0.82, y: 0.3)
+                    }
+                }
+                model.selectedSnag = nil
+            case .ownersnag:
+                model.selectedSnag = model.round.rooms.first?.snags.last?.id
+            case .signedoff:
+                for index in model.round.rooms.indices where model.round.rooms[index].state != .done { model.round.rooms[index].state = .done }
+                model.round.signOff = SignOff(at: Date(), counting: model.round)
+                model.selectedSnag = nil
+                model.says = SnailLines.signedOff
+            case .readonly:
+                // The model's wording for a newer Snag's jobs file (`AppModel.readOnlyBanner`), copied: it isn't exposed.
+                preview.banner = "These jobs were saved by a newer Snag, so nothing you do here is kept and he won't inspect. Update Snag to work on them."
+            case .dismissed, .agent, nil:
+                break
+            }
         }
-        let view = ContentView(model: model)
-            .frame(width: 1180, height: 760)
+        let view = ContentView(model: model, draft: draft)
+            .frame(width: size.width, height: size.height)
+            .clipped()
             .environment(\.colorScheme, .dark)
             .environment(\.drawingToImage, true)
+            .environment(\.renderPreview, preview)
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
         guard let image = renderer.nsImage, let tiff = image.tiffRepresentation,
@@ -141,8 +313,31 @@ enum DevRender {
     static func runIfAsked(_ arguments: [String]) -> Bool {
         guard let flag = arguments.firstIndex(of: "--render"), arguments.count > flag + 1 else { return false }
         let output = arguments[flag + 1]
-        let shots = Array(arguments.dropFirst(flag + 2))
-        MainActor.assumeIsolated { render(to: output, screenshots: shots) }
+        var rest = Array(arguments.dropFirst(flag + 2))
+        func take(_ name: String) -> String? {
+            guard let at = rest.firstIndex(of: name), at + 1 < rest.count else { return nil }
+            let value = rest[at + 1]
+            rest.removeSubrange(at...(at + 1))
+            return value
+        }
+        var state: State?
+        if let word = take("--state") {
+            guard let known = State(rawValue: word) else {
+                FileHandle.standardError.write(Data("--state takes one of: \(State.allCases.map(\.rawValue).joined(separator: ", "))\n".utf8))
+                exit(2)
+            }
+            state = known
+        }
+        var size = CGSize(width: 1180, height: 760)
+        if let word = take("--size") {
+            let parts = word.lowercased().split(separator: "x").compactMap { Double($0) }
+            guard parts.count == 2, parts.allSatisfy({ $0 >= 200 && $0 <= 4000 }) else {
+                FileHandle.standardError.write(Data("--size takes WxH in points, such as 1180x760\n".utf8))
+                exit(2)
+            }
+            size = CGSize(width: parts[0], height: parts[1])
+        }
+        MainActor.assumeIsolated { render(to: output, screenshots: rest, state: state, size: size) }
         return true
     }
 }

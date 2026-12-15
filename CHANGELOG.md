@@ -4,6 +4,32 @@ All notable changes to Snag. Versions follow `VERSION`. Release builds use the v
 
 ## Unreleased
 
+- New: add a snag yourself. "Add a snag…" under the screen's name (it was "He missed one…") takes a title, more if you like, how bad, and a click on the screenshot to say where, or the whole screen. It is listed and handed over marked as yours ("Added by you" in the app, "Raised by the owner" in the report and to an agent), a fresh inspection keeps it, and he never re-checks it: you close it.
+- New: File › Export Report… (⇧⌘E) saves the job as one HTML file with marked screenshots, to send to a client or teammate. It is written only where you choose, loads nothing from the web, and is shown in Finder when it is saved.
+- New: Stop Inspecting (⌘., or Stop in the header) halts a job's paid calls without losing anything; Carry On (⇧⌘.) starts the screens you stopped, and they stay stopped across a relaunch. Stop Watching moves to ⌥⌘.
+- New: "Not now" on the cost card. Nothing is sent and the screens wait.
+- New: Undo and Redo for Fixed, Not a Snag, Reopen, Put Back, Add Snag, Accept All, Agree with All and Remove Screen. The Edit menu names what it will undo.
+- New: snags you dismissed are listed under "Dismissed" on each screen's list, each with Put back.
+- New: a Snags menu with shortcuts for moving between snags (⌘] and ⌘[) and screens (⌘↓ and ⌘↑) and for ruling on them (Fixed ⌘↩, Not a Snag ⌘⌫, Reopen ⇧⌘⌫, Look Again ⌘R, Add a Snag… ⇧⌘A, Sign Off ⌥⌘S). They only act on the main window, and not while you are typing. The File menu is renamed and reordered to match the buttons (Watch a Window… is ⌃⌘W, Inspect a Web Page… ⌘L, New Job ⌘N), and each item is greyed out when it would do nothing.
+- New: sign-off is a record. It keeps the date and how many screens, fixes and dismissals there were, the agent's job list says when you signed off, and a new screen, a fresh inspection or a newly open snag un-signs the job.
+- Changed: a snag keeps one number in the app, the copied list and the report: its place among all the snags on its screen, so numbers can skip where one was fixed or dismissed.
+- New: the Dock icon shows how many snags are waiting on you (reported fixes and queries).
+- Changed: Look Again won't pay to re-read a picture that hasn't changed, and a simulator screen is captured afresh first. "Check them" says how many screens it couldn't check.
+- Changed: a web capture stops at your screen limit instead of capturing everything first.
+- Changed: an unnamed job takes the name of the screenshots' folder. The copied snag list and the Terminal hand-over include the job's house rules.
+- Changed: signing out of all sites asks first.
+- Changed: text is easier to read (dimmer text and severity labels now meet 4.5:1), severity is written as "Major" or "Minor" beside the colour, small controls have bigger hit areas, and Increase Contrast is respected. Settings follows the app's dark look.
+- Changed: a job with many screens uses far less memory: thumbnails are made at their own size and kept, and long lists are drawn as you scroll.
+- Changed: while watching, he checks a still window four times a second and a hidden one once a second, instead of every frame.
+- Fixed: a jobs file Snag can't fully read is never saved over. The original is kept beside it first, and whatever could be read is loaded. A file saved by a newer Snag opens without being changed, with a strip under the header saying so, and he won't inspect while nothing can be kept. A damaged "not a snag" list is kept aside the same way, and Snag says where. A failed save is shown until one works.
+- Fixed: two copies of Snag can no longer write the same jobs file. The second one brings the first forward and quits.
+- Fixed: changes are saved a moment after you make them and once more on quit, instead of on every keystroke.
+- Fixed: a simulator capture that hangs gives up after 20 seconds and says so, instead of reading as "no simulator running".
+- For agents: answers are honest about unfinished work. A request Snag stopped serving says "Snag stopped before finishing this. Ask again." instead of waiting for ever, screens still being inspected or stopped are never counted as inspected, and a damaged jobs file is an error, not an empty list.
+- For agents: `get_screenshot` takes a snag id and returns the screen with that snag outlined, plus a close-up. `get_snags` groups one fault seen at several sizes, says which snags the owner overruled a query on and which reported fixes he still sees, and gives the page, size and pixel size of each screen. `inspect_page` takes `whole_page` and `appearance`. `mark_fixed` needs a note.
+- For agents: at most three times the per-job limit across all jobs, so naming new jobs doesn't get round the cap.
+- For developers: `--render` takes `--state held|readonly|dismissed|cost|agent|stop|addsnag|ownersnag|signedoff` and `--size WxH`. `JobSaver`, `KeptAside`, `InstanceLock`, `ShortID`, `OwnerSnag`, `SignOff` and `JobReport` are new in SnagCore.
+
 ## 0.3.3 (2026-12-15)
 
 - Fixed: he no longer raises things that are only cut off by the top or bottom edge of the screenshot (the top of a lower slice of a long page, or a window scrolled part-way), or a list or carousel that runs off the side. Before, only the bottom edge was excused. A title or control that overflows the side is still a snag, and a look again now clears old snags that were only about the edge.

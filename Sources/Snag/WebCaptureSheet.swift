@@ -7,6 +7,9 @@ import SnagCore
 struct WebCaptureSheet: View {
     /// The files and the site they're from ("steve.mn").
     var onCaptured: ([URL], String, [String: WebOrigin]) -> String?
+    /// Told when a capture starts and ends, so an update waits for it.
+    var started: () -> Void = {}
+    var ended: () -> Void = {}
     var dismiss: () -> Void
 
     @State private var address: String
@@ -29,7 +32,10 @@ struct WebCaptureSheet: View {
     /// `address`, `progress`, `problem` and the options are only for drawing the sheet to an image in a chosen state.
     init(address: String = "", progress: String? = nil, problem: String? = nil,
          appearance: WebAppearance = .dark, wholePage: Bool = true, everyPage: Bool = false,
-         onCaptured: @escaping ([URL], String, [String: WebOrigin]) -> String?, dismiss: @escaping () -> Void) {
+         onCaptured: @escaping ([URL], String, [String: WebOrigin]) -> String?,
+         started: @escaping () -> Void = {}, ended: @escaping () -> Void = {}, dismiss: @escaping () -> Void) {
+        self.started = started
+        self.ended = ended
         _appearance = State(initialValue: appearance)
         _wholePage = State(initialValue: wholePage)
         _everyPage = State(initialValue: everyPage)
@@ -63,10 +69,6 @@ struct WebCaptureSheet: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text("WEB PAGE")
-                .font(Theme.label(11, weight: .bold))
-                .kerning(1.6)
-                .foregroundStyle(Theme.inkDim)
             Text("Inspect a web page")
                 .font(Theme.body(15, weight: .semibold))
                 .foregroundStyle(Theme.ink)
@@ -78,7 +80,7 @@ struct WebCaptureSheet: View {
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 16) {
-            field("ADDRESS") {
+            field("Address") {
                 addressField
                     .font(Theme.body(13))
                     .foregroundStyle(Theme.ink)
@@ -88,25 +90,10 @@ struct WebCaptureSheet: View {
                     .background(Theme.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.ink.opacity(0.18), lineWidth: 1))
             }
-            HStack(alignment: .top, spacing: 24) {
-                field("SIZES") {
-                    HStack(spacing: 6) {
-                        ForEach(WebSize.allCases, id: \.self) { size in
-                            choice(size.title, on: sizes.contains(size), help: "\(size.width) by \(size.height) points") {
-                                if sizes.contains(size) { sizes.remove(size) } else { sizes.insert(size) }
-                            }
-                        }
-                    }
-                }
-                field("APPEARANCE") {
-                    HStack(spacing: 6) {
-                        ForEach(WebAppearance.allCases, id: \.self) { look in
-                            choice(look.title, on: appearance == look, help: look == .both ? "Every screenshot twice, light then dark" : "Ask the site for its \(look.rawValue) look") {
-                                appearance = look
-                            }
-                        }
-                    }
-                }
+            // Side by side when they fit; the ticks can make the sizes too wide for that.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 20) { sizeField; appearanceField }
+                VStack(alignment: .leading, spacing: 16) { sizeField; appearanceField }
             }
             VStack(alignment: .leading, spacing: 10) {
                 Toggle(isOn: $wholePage) {
@@ -123,12 +110,42 @@ struct WebCaptureSheet: View {
         .disabled(capturing)
     }
 
+    private var sizeField: some View {
+        // Pick any: each one ticked.
+        field("Sizes") {
+            HStack(spacing: 6) {
+                ForEach(WebSize.allCases, id: \.self) { size in
+                    choice(size.title, on: sizes.contains(size), help: "\(size.width) by \(size.height) points") {
+                        if sizes.contains(size) { sizes.remove(size) } else { sizes.insert(size) }
+                    }
+                }
+            }
+        }
+    }
+
+    private var appearanceField: some View {
+        // Pick one: one track, the chosen part filled.
+        field("Appearance") {
+            HStack(spacing: 0) {
+                ForEach(WebAppearance.allCases, id: \.self) { look in
+                    Button(look.title) { appearance = look }
+                        .buttonStyle(SegmentStyle(on: appearance == look))
+                        .help(look == .both ? "Every screenshot twice, light then dark" : "Ask the site for its \(look.rawValue) look")
+                        .accessibilityAddTraits(appearance == look ? .isSelected : [])
+                }
+            }
+            .padding(2)
+            .background(Theme.ink.opacity(0.07), in: Capsule())
+        }
+    }
+
     /// A real text field in the app; plain text when drawing to an image, where fields come out empty.
     @ViewBuilder private var addressField: some View {
         if drawingToImage {
-            Text(address.isEmpty ? "usedashbar.com" : address)
+            Text(address.isEmpty ? Self.placeholder : address)
+                .foregroundStyle(address.isEmpty ? Theme.inkDim : Theme.ink)
         } else {
-            TextField("usedashbar.com", text: $address)
+            TextField(Self.placeholder, text: $address)
                 .textFieldStyle(.plain)
                 .onSubmit(capture)
                 .onChange(of: address) { _, _ in problem = nil; stopped = false }
@@ -136,11 +153,13 @@ struct WebCaptureSheet: View {
         }
     }
 
+    static let placeholder = "example.com or localhost:3000"
+
     @ViewBuilder private var status: some View {
         if let problem {
             Text(problem)
                 .font(Theme.body(12, weight: .medium))
-                .foregroundStyle(Theme.major)
+                .foregroundStyle(Theme.majorText)
                 .fixedSize(horizontal: false, vertical: true)
         } else if stopped {
             Text("Stopped. Nothing was handed to the inspector. Change anything you like and press Inspect again.")
@@ -149,9 +168,20 @@ struct WebCaptureSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
         } else if let progress {
             CaptureTrack(text: progress)
+        } else if let cost {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(summary)
+                    .foregroundStyle(Theme.inkDim)
+                Text(cost)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Theme.ink)
+            }
+            .font(Theme.body(12))
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
         } else {
             Text(summary)
-                .font(Theme.label(11))
+                .font(Theme.body(12))
                 .foregroundStyle(Theme.inkDim)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -159,21 +189,28 @@ struct WebCaptureSheet: View {
 
     /// What pressing Inspect will do, in numbers: the most screenshots these options can make, and
     /// how many of them he inspects in one go.
-    private var summary: String {
-        guard !sizes.isEmpty else { return "Choose at least one size." }
+    private var most: Int {
         let pages = everyPage ? Sitemap.defaultLimit : 1
         let slices = wholePage ? WebShot.maxSlices : 1
-        let most = pages * sizes.count * appearance.each.count * slices
-        var parts = [everyPage ? "up to \(pages) pages" : "this page",
-                     "\(sizes.count) \(sizes.count == 1 ? "size" : "sizes")"]
-        if appearance == .both { parts.append("light and dark") }
-        if wholePage { parts.append("up to \(slices) screens down each page") }
-        let what = parts.joined(separator: ", ")
-        var text = (most == 1 && !wholePage && !everyPage) ? "1 screenshot: \(what)." : "At most \(most) screenshots: \(what)."
+        return pages * sizes.count * appearance.each.count * slices
+    }
+
+    private var summary: String {
+        guard !sizes.isEmpty else { return "Choose at least one size." }
         let limit = Preferences.screenLimit
-        if most > limit { text += " He inspects the first \(limit) (the limit for one go, in Settings)." }
-        text += " Inspecting them costs \(WebShot.costEstimate(screens: min(most, limit))) at most on your Claude Code account; short pages cost less."
+        let exact = !wholePage && !everyPage
+        var text = exact ? "\(most) \(most == 1 ? "screenshot" : "screenshots")." : "Up to \(most) screenshots."
+        if most > limit { text += " He inspects the first \(limit)." }
         return text
+    }
+
+    /// What inspecting them costs on the owner's Claude Code account, at most.
+    private var cost: String? {
+        guard !sizes.isEmpty else { return nil }
+        let estimate = WebShot.costEstimate(screens: min(most, Preferences.screenLimit))
+        let said = estimate.prefix(1).uppercased() + estimate.dropFirst()
+        let exact = !wholePage && !everyPage
+        return exact ? "\(said) on your Claude Code account." : "\(said) at most; short pages cost less."
     }
 
     private func finished(_ notes: [String]) -> some View {
@@ -231,16 +268,23 @@ struct WebCaptureSheet: View {
     private func field<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(Theme.label(9, weight: .semibold))
-                .kerning(1.0)
+                .font(Theme.body(11, weight: .medium))
                 .foregroundStyle(Theme.inkDim)
             content()
         }
     }
 
     private func choice(_ title: String, on: Bool, help: String, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if on { Image(systemName: "checkmark").font(Theme.plain(9, weight: .heavy)) }
+                Text(title)
+            }
+        }
             .buttonStyle(PaperButtonStyle(prominent: on))
+            .lineLimit(1)
+            .fixedSize()
+            .accessibilityLabel(title)
             .help(help)
             .accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -262,7 +306,7 @@ struct WebCaptureSheet: View {
     private func capture() {
         guard !capturing, !sizes.isEmpty else { return }
         guard let url = WebShot.address(from: address) else {
-            problem = WebShot.addressProblem(address) ?? "That isn't a web address. Try something like usedashbar.com."
+            problem = WebShot.addressProblem(address) ?? "That isn't a web address. Try example.com or localhost:3000."
             return
         }
         problem = nil
@@ -273,9 +317,13 @@ struct WebCaptureSheet: View {
         request.appearance = appearance
         request.wholePage = wholePage
         request.everyPage = everyPage
+        // No more pages than he'd inspect from files in one go.
+        request.limit = Preferences.screenLimit
         let id = UUID()
         jobID = id
+        started()
         job = Task {
+            defer { ended() }
             do {
                 let outcome = try await WebCapture().run(request, progress: { if jobID == id { progress = $0 } })
                 guard !Task.isCancelled, jobID == id else { return }
@@ -305,6 +353,25 @@ struct WebCaptureSheet: View {
     }
 }
 
+/// One part of a pick-one track: filled in ink when chosen.
+struct SegmentStyle: ButtonStyle {
+    var on: Bool
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Theme.body(12, weight: .semibold))
+            .foregroundStyle(on ? Theme.paper : Theme.ink)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(on ? Theme.ink : .clear, in: Capsule())
+            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.38)
+            .contentShape(Capsule())
+    }
+}
+
 /// A tick box drawn in ink, so it sits on the paper like the rest of the sheet.
 struct PaperTickStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -315,7 +382,7 @@ struct PaperTickStyle: ToggleStyle {
                     .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Theme.ink.opacity(configuration.isOn ? 0 : 0.35), lineWidth: 1))
                     .overlay {
                         if configuration.isOn {
-                            Image(systemName: "checkmark").font(.system(size: 9, weight: .heavy)).foregroundStyle(Theme.paper)
+                            Image(systemName: "checkmark").font(Theme.plain(9, weight: .heavy)).foregroundStyle(Theme.paper)
                         }
                     }
                     .frame(width: 16, height: 16)
@@ -342,7 +409,7 @@ private struct CaptureTrack: View {
     private var snailWidth: CGFloat { CGFloat(SnailView.columns) * pixel }
     private var snailHeight: CGFloat { CGFloat(SnailView.rows) * pixel }
 
-    /// "Capturing usedashbar.com, home, desktop (3 of 3)" → what, 3, 3. Nil before the first capture.
+    /// "Capturing example.com, home, desktop (3 of 3)" → what, 3, 3. Nil before the first capture.
     private var step: (what: String, at: Int, of: Int)? {
         guard text.hasSuffix(")"), let open = text.lastIndex(of: "(") else { return nil }
         let numbers = text[text.index(after: open)...].dropLast().components(separatedBy: " of ").compactMap { Int($0) }
@@ -389,9 +456,8 @@ private struct CaptureTrack: View {
                     .truncationMode(.middle)
                 Spacer(minLength: 0)
                 if let step {
-                    Text("\(step.at) OF \(step.of)")
-                        .font(Theme.label(10, weight: .semibold))
-                        .kerning(1)
+                    Text("\(step.at) of \(step.of)")
+                        .font(Theme.body(11, weight: .medium))
                         .foregroundStyle(Theme.inkDim)
                 }
             }

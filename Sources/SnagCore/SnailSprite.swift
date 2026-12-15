@@ -98,6 +98,26 @@ public enum SnailSprite {
         return grid.map { String($0) }
     }
 
+    /// Whether the frame at `tick` differs from the one before it, so a view need only redraw then.
+    /// The first frame of a mood always counts as a change.
+    public static func changes(_ mood: SnailMood, at tick: Int) -> Bool {
+        guard tick > 0 else { return true }
+        return frame(mood, tick: tick) != frame(mood, tick: tick - 1)
+    }
+
+    /// The next tick after `tick` on which the frame changes, or nil if it holds still from here on
+    /// (looked for up to `horizon` ticks ahead).
+    public static func nextChange(_ mood: SnailMood, after tick: Int, horizon: Int = 512) -> Int? {
+        let start = max(0, tick)
+        var previous = frame(mood, tick: start)
+        for next in (start + 1)...(start + horizon) {
+            let current = frame(mood, tick: next)
+            if current != previous { return next }
+            previous = current
+        }
+        return nil
+    }
+
     private enum Eyes { case shut, back, down }
 
     private static func eyes(_ grid: inout [[Character]], _ eyes: Eyes) {

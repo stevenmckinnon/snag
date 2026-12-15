@@ -168,14 +168,14 @@ final class ModelHardeningTests: XCTestCase {
         XCTAssertEqual(store.restore(), WalkRoundStore.Restored(), "no file: nothing to come back to")
     }
 
-    func testScreenshotsThatHaveGoneAreListed() {
+    func testScreenshotsThatHaveGoneAreListedAndKept() {
         store.save(WalkRound(rooms: [Room(imagePath: "/kept.png", state: .done), Room(imagePath: "/gone 1.png"), Room(imagePath: "/gone 2.png")]))
         let restored = store.restore { $0 == "/kept.png" }
-        XCTAssertEqual(restored.round?.rooms.map(\.imagePath), ["/kept.png"])
+        XCTAssertEqual(restored.round?.rooms.map(\.imagePath), ["/kept.png", "/gone 1.png", "/gone 2.png"])
         XCTAssertEqual(restored.missing, ["/gone 1.png", "/gone 2.png"])
 
         let allGone = store.restore { _ in false }
-        XCTAssertNil(allGone.round)
+        XCTAssertEqual(allGone.round?.rooms.count, 3, "screens whose screenshots aren't there just now are kept")
         XCTAssertEqual(allGone.missing.count, 3)
         XCTAssertNil(allGone.keptAside, "gone screenshots aren't a damaged file")
     }

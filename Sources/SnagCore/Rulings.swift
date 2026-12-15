@@ -45,14 +45,32 @@ public struct RulingStore: Sendable {
     public var file: URL { folder.appendingPathComponent("rulings.json") }
     public var screens: URL { folder.appendingPathComponent("screens", isDirectory: true) }
 
-    public func load() -> [Ruling] {
-        guard let data = try? Data(contentsOf: file) else { return [] }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return ((try? decoder.decode([Lossy<Ruling>].self, from: data)) ?? []).compactMap(\.value)
+    /// The rulings as they are on disk: each read on its own, so one bad one doesn't lose the rest.
+    struct Read {
+        var rulings: [Ruling] = []
+        /// Some couldn't be read and were left out.
+        var dropped = false
+        /// The file is there but isn't a list Snag can read (or can't be read at all).
+        var unreadable = false
     }
 
-    private func save(_ rulings: [Ruling]) throws {
+    func read() -> Read {
+        guard FileManager.default.fileExists(atPath: file.path) else { return Read() }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let data = try? Data(contentsOf: file),
+              let saved = try? decoder.decode([Lossy<Ruling>].self, from: data) else { return Read(unreadable: true) }
+        let rulings = saved.compactMap(\.value)
+        return Read(rulings: rulings, dropped: rulings.count != saved.count)
+    }
+
+    public func load() -> [Ruling] { read().rulings }
+
+    /// The whole list, over the file. One that couldn't be read is moved aside first, and one with
+    /// rulings that couldn't be read is copied aside, so none is lost for good. Throws without saving
+    /// if that can't be done.
+    private func save(_ rulings: [Ruling], over now: Read) throws {
+        try KeptAside.prepare(file, unreadable: now.unreadable, dropped: now.dropped)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -76,27 +94,75 @@ public struct RulingStore: Sendable {
     /// Keep what was decided about a snag he raised. Deciding again replaces the earlier record.
     public func record(_ snag: Snag, on room: Room, job: String, verdict: Ruling.Verdict, by: Ruling.By, at: Date = Date()) throws {
         let image = try keepScreenshot(of: room)
-        var all = load().filter { $0.id != snag.id }
-        all.append(Ruling(id: snag.id, image: image, screen: room.screen, job: job, title: snag.title, detail: snag.detail,
-                          verdict: verdict, by: by, at: at))
-        try save(all)
+        try add([Ruling(id: snag.id, image: image, screen: room.screen, job: job, title: snag.title, detail: snag.detail,
+                        verdict: verdict, by: by, at: at)])
+    }
+
+    /// One decision about a snag he raised, for `record(_:)`.
+    public struct Decision: Sendable {
+        public var snag: Snag
+        public var room: Room
+        public var job: String
+        public var verdict: Ruling.Verdict
+        public var by: Ruling.By
+
+        public init(_ snag: Snag, on room: Room, job: String, verdict: Ruling.Verdict, by: Ruling.By) {
+            self.snag = snag; self.room = room; self.job = job; self.verdict = verdict; self.by = by
+        }
+    }
+
+    /// Several decisions in one write. One whose screenshot can't be copied (it has gone) is left out
+    /// rather than holding up the rest. Returns how many were kept.
+    @discardableResult
+    public func record(_ decisions: [Decision], at: Date = Date()) throws -> Int {
+        var fresh: [Ruling] = []
+        for decision in decisions {
+            guard let image = try? keepScreenshot(of: decision.room) else { continue }
+            fresh.append(Ruling(id: decision.snag.id, image: image, screen: decision.room.screen, job: decision.job,
+                                title: decision.snag.title, detail: decision.snag.detail, verdict: decision.verdict,
+                                by: decision.by, at: at))
+        }
+        guard !fresh.isEmpty else { return 0 }
+        try add(fresh)
+        return fresh.count
+    }
+
+    /// Put these on the list, each in place of any earlier record of the same snag.
+    private func add(_ fresh: [Ruling]) throws {
+        var latest: [UUID: Ruling] = [:]
+        var order: [UUID] = []
+        for ruling in fresh {
+            if latest[ruling.id] == nil { order.append(ruling.id) }
+            latest[ruling.id] = ruling
+        }
+        let now = read()
+        let all = now.rulings.filter { latest[$0.id] == nil } + order.compactMap { latest[$0] }
+        try save(all, over: now)
     }
 
     /// Keep a fault the owner saw and he didn't.
     public func recordMissed(_ words: String, on room: Room, job: String, at: Date = Date()) throws {
         let image = try keepScreenshot(of: room)
-        var all = load()
-        all.append(Ruling(id: UUID(), image: image, screen: room.screen, job: job, title: JobSheet.oneLine(words), detail: "",
-                          verdict: .missed, by: .owner, at: at))
-        try save(all)
+        try add([Ruling(id: UUID(), image: image, screen: room.screen, job: job, title: JobSheet.oneLine(words), detail: "",
+                        verdict: .missed, by: .owner, at: at)])
+    }
+
+    /// Set the records of these snags to exactly `records`, as they were, in one write. Each still
+    /// names the screenshot copy it was kept with; one whose copy has gone since is kept all the same.
+    func set(_ ids: Set<UUID>, to records: [Ruling]) throws {
+        let now = read()
+        let kept = records.filter { ids.contains($0.id) }
+        let all = now.rulings.filter { !ids.contains($0.id) } + kept
+        guard all != now.rulings else { return }
+        try save(all, over: now)
     }
 
     /// The owner reopened it: the earlier decision no longer stands.
     public func forget(_ id: UUID) {
-        let all = load()
-        let kept = all.filter { $0.id != id }
-        guard kept.count != all.count else { return }
-        try? save(kept)
+        let now = read()
+        let kept = now.rulings.filter { $0.id != id }
+        guard kept.count != now.rulings.count else { return }
+        try? save(kept, over: now)
     }
 
     /// "12 real, 5 not a snag, 2 he missed, on 9 screens."

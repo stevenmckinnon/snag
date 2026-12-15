@@ -15,7 +15,8 @@ enum Theme {
     static let paper = Color(red: 0.97, green: 0.95, blue: 0.90)
     static let paperEdge = Color(red: 0.88, green: 0.85, blue: 0.78)
     static let ink = Color(red: 0.13, green: 0.14, blue: 0.17)
-    static let inkDim = Color(red: 0.13, green: 0.14, blue: 0.17).opacity(0.62)
+    /// 5.5:1 on the paper, 5.2:1 on a selected row.
+    static let inkDim = Color(red: 0.13, green: 0.14, blue: 0.17).opacity(0.70)
     static let rule = Color(red: 0.13, green: 0.14, blue: 0.17).opacity(0.12)
 
     // Stickers.
@@ -23,13 +24,27 @@ enum Theme {
     static let minor = Color(red: 0.95, green: 0.62, blue: 0.10)
     static let fixed = Color(red: 0.18, green: 0.60, blue: 0.36)
     static let tape = Color(red: 0.36, green: 0.68, blue: 1.0)
+    /// The sticker reds and greens are too light for words on the paper; these are their text shades.
+    static let majorText = Color(red: 0.74, green: 0.16, blue: 0.14)
+    static let fixedText = Color(red: 0.12, green: 0.48, blue: 0.28)
+    /// A dark ring outside a sticker's white one, so it holds on a white screenshot.
+    static let stickerRing = Color.black.opacity(0.35)
+    /// Under the dashed tape, so the tape holds on a white screenshot.
+    static let tapeShadow = blueprintDeep.opacity(0.6)
     /// "Clean" on the blueprint: the fixed green, lifted so it reads on dark blue.
     static let cleanOnBlueprint = Color(red: 0.45, green: 0.85, blue: 0.60)
     /// The speech bubble when it holds a problem.
     static let problemPaper = Color(red: 1.0, green: 0.90, blue: 0.86)
+    /// The strip under the header that says changes aren't being saved: amber, faint, on the blueprint.
+    static let warningStrip = minor.opacity(0.14)
     /// The metal clip at the top of the snag list.
     static let clipTop = Color(white: 0.82)
     static let clipBottom = Color(white: 0.58)
+    /// The slot pressed into the clip, and the light catching its top edge.
+    static let clipSlot = Color(white: 0.30)
+    static let clipHighlight = Color.white.opacity(0.75)
+    /// The dark line round the clip's edge.
+    static let clipEdge = Color.black.opacity(0.25)
 
     /// The strip across the top that he walks along, and the sidebar.
     static let headerFill = Color(red: 0.04, green: 0.09, blue: 0.19).opacity(0.72)
@@ -60,6 +75,20 @@ enum Theme {
         severity == .major ? major : minor
     }
 
+    /// The numeral on a sticker: white on red and green, ink on amber, where white would fade.
+    static func stickerNumeral(_ severity: Severity) -> Color {
+        severity == .major ? .white : ink
+    }
+
+    // Increase Contrast: the dim and faint colours step up.
+    static func dimChalk(_ contrast: ColorSchemeContrast) -> Color { contrast == .increased ? chalk : chalkDim }
+    static func dimInk(_ contrast: ColorSchemeContrast) -> Color { contrast == .increased ? ink.opacity(0.85) : inkDim }
+    static func line(_ contrast: ColorSchemeContrast) -> Color { contrast == .increased ? chalk.opacity(0.45) : hairline }
+    /// The outline of a tile or thumbnail on the blueprint.
+    static func tileStroke(_ contrast: ColorSchemeContrast, normal: Double = 0.22) -> Color {
+        chalk.opacity(contrast == .increased ? 0.5 : normal)
+    }
+
     static func label(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
         .system(size: size, weight: weight, design: .monospaced)
     }
@@ -70,6 +99,10 @@ enum Theme {
 
     /// The small cross that puts a message away.
     static let dismissGlyph = Font.system(size: 10, weight: .bold)
+    /// The tick on a fixed sticker.
+    static func stickerTick(_ size: CGFloat) -> Font { .system(size: size * 0.46, weight: .heavy) }
+    /// The plain system face: symbols beside words, and Settings, which is drawn as a system form.
+    static func plain(_ size: CGFloat, weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight) }
 }
 
 /// Blueprint paper: a fine grid with a heavier line every fifth square.
@@ -106,20 +139,37 @@ struct BlueprintBackground: View {
 struct Sticker: View {
     var number: Int
     var colour: Color
+    var numeral: Color
     var size: CGFloat = 22
     var ticked = false
+
+    /// A snag's sticker: red or amber by severity, green and ticked once fixed.
+    init(number: Int, severity: Severity, fixed: Bool = false, size: CGFloat = 22) {
+        self.number = number
+        self.colour = fixed ? Theme.fixed : Theme.sticker(severity)
+        self.numeral = fixed ? .white : Theme.stickerNumeral(severity)
+        self.size = size
+        self.ticked = fixed
+    }
+
+    /// A plain green tick, for a clean screen.
+    static func clean(size: CGFloat = 20) -> Sticker {
+        Sticker(number: 0, severity: .major, fixed: true, size: size)
+    }
 
     var body: some View {
         ZStack {
             Circle().fill(colour)
             Circle().strokeBorder(Color.white.opacity(0.9), lineWidth: size > 20 ? 2 : 1.5)
             if ticked {
-                Image(systemName: "checkmark").font(.system(size: size * 0.46, weight: .heavy)).foregroundStyle(.white)
+                Image(systemName: "checkmark").font(Theme.stickerTick(size)).foregroundStyle(numeral)
             } else {
-                Text("\(number)").font(Theme.label(size * 0.5, weight: .bold)).foregroundStyle(.white)
+                Text("\(number)").font(Theme.label(size * 0.5, weight: .bold)).foregroundStyle(numeral)
             }
         }
         .frame(width: size, height: size)
+        .padding(1)
+        .overlay(Circle().strokeBorder(Theme.stickerRing, lineWidth: 1))
         .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
     }
 }
@@ -131,9 +181,27 @@ struct Scroller<Content: View>: View {
 
     var body: some View {
         if drawingToImage {
-            VStack(spacing: 0) { content; Spacer(minLength: 0) }
+            // Held to the room it's given and cut off at the bottom, as a scroll view would be.
+            VStack(spacing: 0) { content.fixedSize(horizontal: false, vertical: true); Spacer(minLength: 0) }
+                .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+                .clipped()
         } else {
             ScrollView { content }
+        }
+    }
+}
+
+/// A lazy stack in the app, so long lists only build the rows in view; every row when drawing to an image.
+struct LazyStack<Content: View>: View {
+    var spacing: CGFloat? = nil
+    @ViewBuilder var content: Content
+    @Environment(\.drawingToImage) private var drawingToImage
+
+    var body: some View {
+        if drawingToImage {
+            VStack(alignment: .leading, spacing: spacing) { content }
+        } else {
+            LazyVStack(alignment: .leading, spacing: spacing) { content }
         }
     }
 }

@@ -101,12 +101,65 @@ public struct NotSnagStore: Sendable {
         self.file = file
     }
 
-    /// Every dismissal, oldest first. An earlier Snag kept only the words; those have no job.
-    public func entries() -> [Entry] {
-        guard let data = try? Data(contentsOf: file) else { return [] }
-        if let entries = try? JSONDecoder().decode([Entry].self, from: data) { return entries }
-        return ((try? JSONDecoder().decode([String].self, from: data)) ?? []).map { Entry(line: $0) }
+    /// One entry as saved: an object, or (from an earlier Snag, which kept only the words) a string.
+    private struct Saved: Decodable {
+        var entry: Entry
+        init(from decoder: Decoder) throws {
+            if let line = try? decoder.singleValueContainer().decode(String.self) {
+                entry = Entry(line: line)
+            } else {
+                entry = try Entry(from: decoder)
+            }
+        }
     }
+
+    /// The list as it is on disk: each entry read on its own, so one bad one doesn't lose the rest.
+    struct Read {
+        var entries: [Entry] = []
+        /// Some entries couldn't be read and were left out.
+        var dropped = false
+        /// The file was read but isn't a list Snag can read: damaged.
+        var unreadable = false
+        /// The file is there but couldn't be read just now (a drive, a permission). Not damaged: it is
+        /// never saved over or moved aside for this.
+        var cantReadNow = false
+    }
+
+    func read(contents: (URL) throws -> Data = { try Data(contentsOf: $0) }) -> Read {
+        guard FileManager.default.fileExists(atPath: file.path) else { return Read() }
+        guard let data = try? contents(file) else { return Read(cantReadNow: true) }
+        guard let saved = try? JSONDecoder().decode([Lossy<Saved>].self, from: data) else { return Read(unreadable: true) }
+        let entries = saved.compactMap(\.value?.entry)
+        return Read(entries: entries, dropped: entries.count != saved.count)
+    }
+
+    /// The list couldn't be read just now, so nothing was saved over it.
+    public struct CantReadNow: Error, LocalizedError, Equatable {
+        public var errorDescription: String? {
+            "Snag couldn't read its \"not a snag\" list just now, so it left the list as it is. Try again in a moment."
+        }
+    }
+
+    /// At launch: a list that is damaged is kept aside (moved if none of it could be read; copied, and
+    /// the readable part saved back, if some of it couldn't), so the owner can be told where it is.
+    /// Returns where it was kept, or nil when there was nothing to do or it couldn't be done. One that
+    /// can't be read just now is left alone.
+    public func keepDamagedAside(contents: (URL) throws -> Data = { try Data(contentsOf: $0) }) -> URL? {
+        let now = read(contents: contents)
+        guard !now.cantReadNow else { return nil }
+        if now.unreadable { return KeptAside.move(file) }
+        guard now.dropped, let copy = KeptAside.copy(file) else { return nil }
+        try? JSONEncoder().encode(now.entries).write(to: file, options: .atomic)
+        return copy
+    }
+
+    /// What to tell the owner about a list kept aside at `place`.
+    public static func keptAsideNotice(_ place: URL) -> String {
+        "Some of your \"not a snag\" list couldn't be read. The file as it was is kept at \((place.path as NSString).abbreviatingWithTildeInPath)."
+    }
+
+    /// Every dismissal, oldest first. An earlier Snag kept only the words; those have no job.
+    public func entries() -> [Entry] { read().entries }
 
     /// Every dismissal's words, whichever job it was on.
     public func load() -> [String] { entries().map(\.line) }
@@ -116,17 +169,54 @@ public struct NotSnagStore: Sendable {
         entries().filter { $0.jobID == id }.map(\.line)
     }
 
+    /// Saves the whole list. A file that couldn't be read is moved aside first, and one with entries
+    /// that couldn't be read is copied aside, so nothing on it is lost for good. Throws without saving
+    /// if that can't be done.
     public func save(_ entries: [Entry]) throws {
+        let now = read()
+        guard !now.cantReadNow else { throw CantReadNow() }
+        try KeptAside.prepare(file, unreadable: now.unreadable, dropped: now.dropped)
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(entries).write(to: file, options: .atomic)
     }
 
     public func add(_ snag: Snag, jobID: UUID? = nil, job: String? = nil) throws {
+        try add([(snag, jobID, job)])
+    }
+
+    /// Several at once, in one write. Returns the entries that weren't on the list already.
+    @discardableResult
+    public func add(_ snags: [(snag: Snag, jobID: UUID?, job: String?)]) throws -> [Entry] {
+        try restore(snags.map { Entry(line: Self.line(for: $0.snag), jobID: $0.jobID, job: $0.job) })
+    }
+
+    /// The words a dismissal of this snag is kept as.
+    public static func line(for snag: Snag) -> String { "\(snag.title): \(snag.detail)" }
+
+    /// Put these entries on the list, in one write, leaving out any already there. Returns those added.
+    @discardableResult
+    public func restore(_ wanted: [Entry]) throws -> [Entry] {
         var all = entries()
-        let line = "\(snag.title): \(snag.detail)"
-        guard !all.contains(where: { $0.line == line && $0.jobID == jobID }) else { return }
-        all.append(Entry(line: line, jobID: jobID, job: job))
+        var added: [Entry] = []
+        for entry in wanted {
+            guard !all.contains(where: { $0.line == entry.line && $0.jobID == entry.jobID }) else { continue }
+            all.append(entry)
+            added.append(entry)
+        }
+        guard !added.isEmpty else { return [] }
         try save(all)
+        return added
+    }
+
+    /// Take these entries off the list (each by its words and job), in one write. Returns those that
+    /// were there.
+    @discardableResult
+    public func remove(_ unwanted: [Entry]) throws -> [Entry] {
+        let all = entries()
+        let gone = all.filter { entry in unwanted.contains { $0.line == entry.line && $0.jobID == entry.jobID } }
+        guard !gone.isEmpty else { return [] }
+        try save(all.filter { entry in !unwanted.contains { $0.line == entry.line && $0.jobID == entry.jobID } })
+        return gone
     }
 
     /// Take one line off the list as it is on disk now, so anything added since the list was shown

@@ -185,7 +185,7 @@ final class JobTests: XCTestCase {
 
     private func room(_ url: URL, snags: Int) -> Room { room(url.path, snags: snags) }
 
-    func testSavedJobsComeBackWithoutMissingScreensAndWithHalfDoneOnesMarked() throws {
+    func testSavedJobsComeBackWithMissingScreensKeptAndHalfDoneOnesMarked() throws {
         let folder = try scratch()
         let store = JobStore(file: folder.appendingPathComponent("jobs.json"), legacy: WalkRoundStore(file: folder.appendingPathComponent("walk-round.json")))
         var book = JobBook()
@@ -199,7 +199,9 @@ final class JobTests: XCTestCase {
         XCTAssertEqual(back.book.openID, book.openID)
         let a = try XCTUnwrap(back.book.jobs.first { $0.name == "A" })
         XCTAssertEqual(a.projectFolder, "/code/a")
-        XCTAssertEqual(a.round.rooms.map(\.state), [.done, .failed(WalkRoundStore.interrupted)])
+        // A screenshot that isn't there just now keeps its screen: it may be on a drive that isn't connected.
+        XCTAssertEqual(a.round.rooms.map(\.imagePath), ["/here.png", "/gone.png", "/mid.png"])
+        XCTAssertEqual(a.round.rooms.map(\.state), [.done, .done, .failed(WalkRoundStore.interrupted)])
     }
 
     func testAnUnreadableJobsFileIsMovedAsideAndOneBadJobDoesNotSinkTheRest() throws {

@@ -43,8 +43,11 @@ public enum FirstRun {
     public static func goAhead(screens: Int, limit: Int) -> Card {
         let these = screens == 1 ? "this screen" : "these \(screens) screens"
         return Card(title: "Before he looks: what an inspection costs",
-                    body: "Each screen is one request to Claude, made through your Claude Code and paid for by your own Claude account. In our own use that's about \(WebShot.centsPerScreen) cents a screen on the default model, so \(WebShot.costEstimate(screens: screens)) for \(these). Nothing has been sent yet. He never takes on more than \(limit) new screens in one go; Settings changes that and the model.")
+                    body: "Each screen is one Claude Code request, paid from your Claude account: about \(WebShot.centsPerScreen) cents a screen on the default model, so \(WebShot.costEstimate(screens: screens)) for \(these). Nothing has been sent yet. He takes on at most \(limit) new screens at a time. Change that, or the model, in Settings.")
     }
+
+    /// The card's other button: nothing is sent, and the screens wait, held, until the owner says go.
+    public static let notNow = "Not now"
 
     public static func goAheadButton(screens: Int) -> String {
         screens == 1 ? "Inspect this screen" : "Inspect \(screens) screens"

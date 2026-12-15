@@ -22,12 +22,21 @@ public struct AgentRequest: Codable, Equatable, Identifiable, Sendable {
     /// One screen to look again at: a simulator's, which the agent has put back up.
     public var screen: String?
     public var at: Date
+    /// For an inspection: false to capture only the first screen at each size. Nil when the agent
+    /// didn't say, which is the whole page.
+    public var wholePage: Bool?
+    /// For an inspection: "light", "dark" or "both". Nil when the agent didn't say.
+    public var appearance: String?
 
     public init(id: UUID = UUID(), kind: Kind, url: String? = nil, job: String? = nil, sizes: [String]? = nil,
-                address: String? = nil, device: String? = nil, screen: String? = nil, at: Date = Date()) {
+                address: String? = nil, device: String? = nil, screen: String? = nil, at: Date = Date(),
+                wholePage: Bool? = nil, appearance: String? = nil) {
         self.id = id; self.kind = kind; self.url = url; self.job = job; self.sizes = sizes; self.address = address
-        self.device = device; self.screen = screen; self.at = at
+        self.device = device; self.screen = screen; self.at = at; self.wholePage = wholePage; self.appearance = appearance
     }
+
+    /// The look the agent asked for, if it named one Snag knows.
+    public var look: WebAppearance? { appearance.flatMap { WebAppearance(rawValue: $0.lowercased()) } }
 }
 
 /// How a request is going, written by the app for the server to read.
@@ -84,6 +93,51 @@ public struct RequestBox: Sendable {
 
     /// The server has passed the answer on.
     public func clear(_ id: UUID) { try? FileManager.default.removeItem(at: statusFile(id)) }
+
+    // MARK: A status left behind
+
+    /// A "working" status the app hasn't written or touched for this long is taken to be from an app
+    /// that has stopped: the app touches every status it holds about every 30 seconds, and one Claude
+    /// Code call may take up to 180, so this is well above both.
+    public static let staleAfter: TimeInterval = 300
+    /// What the agent is told about work the app stopped before finishing.
+    public static let stopped = "Snag stopped before finishing this. Ask again."
+
+    /// When the app last wrote or touched this request's status. Nil if there is none.
+    public func updated(_ id: UUID) -> Date? {
+        (try? statusFile(id).resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+    }
+
+    /// True when the status is "working" and nobody has written or touched it for `after` seconds.
+    public func isStale(_ id: UUID, now: Date = Date(), after: TimeInterval = staleAfter) -> Bool {
+        guard status(for: id)?.state == .working, let changed = updated(id) else { return false }
+        return now.timeIntervalSince(changed) > after
+    }
+
+    /// The app is still at it: mark these statuses fresh without changing what they say. Cheap; call it
+    /// every half a minute or so during long work, for the request in hand and those queued behind it.
+    public func touch(_ ids: [UUID], now: Date = Date()) {
+        for id in ids {
+            try? FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: statusFile(id).path)
+        }
+    }
+
+    public func touch(_ id: UUID, now: Date = Date()) { touch([id], now: now) }
+
+    /// At launch: any status still "working" was left by a Snag that stopped (quit, crashed or was
+    /// killed) mid-request. Each is marked failed with `stopped`, so a waiting agent hears it at once.
+    /// Returns how many.
+    @discardableResult
+    public func failWorking() -> Int {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        var failed = 0
+        for file in files where file.lastPathComponent.hasSuffix(".status.json") {
+            guard let data = try? Data(contentsOf: file), let status = try? JSONDecoder().decode(AgentStatus.self, from: data),
+                  status.state == .working, let encoded = try? JSONEncoder().encode(AgentStatus(.failed, Self.stopped)) else { continue }
+            if (try? encoded.write(to: file, options: .atomic)) != nil { failed += 1 }
+        }
+        return failed
+    }
 
     /// Clear away statuses nobody came back for.
     public func sweep(now: Date = Date(), olderThan age: TimeInterval = 86_400) {
@@ -203,11 +257,15 @@ public enum AgentWork {
 
     /// The simulator screen to look again at, and its job.
     public static func screenToLookAgain(_ screen: String, in book: JobBook) -> Result<(job: Job, room: Room), Refusal> {
-        let wanted = screen.trimmingCharacters(in: CharacterSet(charactersIn: " []\"")).lowercased()
+        let wanted = ShortID.cleaned(screen)
         guard !wanted.isEmpty else { return .failure(Refusal("Give the screen's id, from get_snags.")) }
-        let found = book.jobs.flatMap { job in job.round.rooms.filter { $0.id.uuidString.lowercased().hasPrefix(wanted) }.map { (job, $0) } }
-        guard let (job, room) = found.first, found.count == 1 else {
-            return .failure(Refusal(found.isEmpty ? "No screen with the id \(wanted). Ids come from get_snags." : "More than one screen starts with \(wanted). Use the whole id."))
+        let all = book.jobs.flatMap { job in job.round.rooms.map { (job: job, room: $0) } }
+        let job: Job, room: Room
+        switch ShortID.match(wanted, in: all, id: \.room.id) {
+        case .one(let found): (job, room) = found
+        case .tooShort: return .failure(Refusal(AgentWork.tooShort("screen", wanted)))
+        case .none: return .failure(Refusal("No screen with the id \(wanted). Ids come from get_snags."))
+        case .many: return .failure(Refusal("More than one screen starts with \(wanted). Use more of the id."))
         }
         guard room.simulator != nil else {
             return .failure(Refusal(room.webOrigin != nil
@@ -217,8 +275,14 @@ public enum AgentWork {
         guard room.state == .done, !room.openSnags.isEmpty else {
             return .failure(Refusal("Nothing is open on that screen, so there is nothing to check."))
         }
+        guard !room.checkableSnags.isEmpty else {
+            return .failure(Refusal(AgentWork.ownerChecks))
+        }
         return .success((job, room))
     }
+
+    /// Why a look again leaves alone the snags the owner wrote in.
+    public static let ownerChecks = "The snags open on that screen were raised by the owner, not the inspector, so he doesn't check them. The owner checks those in Snag."
 
     public static func differentScreen(_ room: Room) -> String {
         "The simulator isn't showing \"\(JobSheet.oneLine(room.screen ?? room.label))\" (screen id \(AgentServer.short(room.id))), so nothing was checked. Put that screen back up, in the same state as get_screenshot shows it, and call look_again with the screen id again."
@@ -260,15 +324,64 @@ public enum AgentWork {
         "He has inspected \(limit) \(limit == 1 ? "screen" : "screens") on \"\(JobSheet.oneLine(job))\" at an agent's request, which is the owner's limit. Each one is a paid call on their account. Stop here and tell the owner: they can allow more in Snag, on that job's snag list."
     }
 
-    /// What an inspection found, for the agent that asked.
-    public static func inspected(_ rooms: [Room], job: String, notes: [String], simulator: Bool = false) -> String {
-        let failed = rooms.filter { if case .failed = $0.state { return true } else { return false } }
-        let open = rooms.reduce(0) { $0 + $1.openSnags.count }
-        var lines = ["# Inspected: \(JobSheet.oneLine(job))", "",
-                     "\(rooms.count) \(rooms.count == 1 ? "screen" : "screens") inspected, \(open) \(open == 1 ? "snag" : "snags") found. Regions are percentages of the screenshot, from its top-left."]
-        for room in rooms where !room.openSnags.isEmpty { lines += AgentServer.lines(for: room, snags: room.openSnags) }
-        if open == 0, failed.isEmpty { lines += ["", "Nothing to fix on these screens."] }
-        if !failed.isEmpty { lines += ["", "\(failed.count) \(failed.count == 1 ? "screen" : "screens") couldn't be inspected; the owner can retry them in Snag."] }
+    /// Refusal for an id too short to be sure of.
+    static func tooShort(_ thing: String, _ wanted: String) -> String {
+        "No \(thing) with the id \(wanted): give at least the first \(ShortID.minimum) characters, as get_snags shows them."
+    }
+
+    static func count(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
+
+    /// Screens he hasn't finished with yet: never counted as inspected, or as clean. Not those the owner
+    /// held back, which are said apart.
+    /// Still to be inspected: queued or being looked at. A screen the owner held back isn't.
+    public static func unfinished(_ room: Room) -> Bool { room.isQueued || room.state == .inspecting }
+
+    /// What an agent is told about screens still going: they only get done while Snag is open.
+    static func stillGoing(_ n: Int) -> String {
+        "\(count(n, "screen")) \(n == 1 ? "is" : "are") still being inspected; call get_snags for this job in a minute. Snag must be open for that: if it has been closed, the owner has to open it again."
+    }
+
+    /// What an agent is told about screens the owner stopped before he got to them.
+    static func heldBack(_ n: Int) -> String {
+        "\(count(n, "screen")) \(n == 1 ? "was" : "were") stopped by the owner before he got to \(n == 1 ? "it" : "them"), and \(n == 1 ? "waits" : "wait") until they carry on in Snag. Don't ask for \(n == 1 ? "it" : "them") again."
+    }
+
+    /// A failed screen named, with why, for the agent.
+    /// `screens` are every screen id on the job, so the id shown is long enough to name this one.
+    static func failedLine(_ room: Room, screens: [UUID] = []) -> String {
+        let why: String = { if case .failed(let reason) = room.state { return JobSheet.oneLine(reason) } else { return "" } }()
+        let id = screens.isEmpty ? AgentServer.short(room.id) : ShortID.of(room.id, among: screens)
+        return "- Failed: \(JobSheet.oneLine(room.screen ?? room.label)) (screen id \(id))\(why.isEmpty ? "." : ": \(why)")"
+    }
+
+    /// What an inspection found, for the agent that asked. Only screens he has finished count as
+    /// inspected: one still waiting is listed apart, and a failed one is named as failed.
+    /// How long an agent's inspection is waited on before it is answered with what is finished so far.
+    public static let answerAfter: TimeInterval = 900
+
+    /// `onJob` are every screen on the job, so the short ids given name one screen or snag on the whole
+    /// job, as get_snags gives them; nil uses `rooms` alone.
+    public static func inspected(_ rooms: [Room], job: String, notes: [String], simulator: Bool = false, onJob: [Room]? = nil) -> String {
+        let finished = rooms.filter { $0.state == .done }
+        let waiting = rooms.filter(unfinished)
+        let held = rooms.filter(\.isHeld)
+        let failed = rooms.filter(\.hasFailed)
+        let open = finished.reduce(0) { $0 + $1.openSnags.count }
+        let everyRoom = onJob ?? rooms
+        let ids = everyRoom.flatMap(\.snags).map(\.id), screens = everyRoom.map(\.id)
+        // Answered before he finished (he was still at it after `answerAfter`): said so first, not "inspected".
+        var lines = waiting.isEmpty && held.isEmpty
+            ? ["# Inspected: \(JobSheet.oneLine(job))", ""]
+            : ["# Not finished: \(JobSheet.oneLine(job))", "",
+               "He hasn't finished: \(finished.count) of \(count(rooms.count, "screen")) inspected so far. What he has found on those is below."]
+        lines.append("\(count(finished.count, "screen")) inspected, \(count(open, "snag")) found. Regions are percentages of the screenshot, from its top-left.")
+        for room in finished where !room.openSnags.isEmpty { lines += AgentServer.lines(for: room, snags: room.openSnags, ids: ids, screens: screens) }
+        if open == 0, failed.isEmpty, waiting.isEmpty, held.isEmpty, !finished.isEmpty { lines += ["", "Nothing to fix on these screens."] }
+        if !waiting.isEmpty { lines += ["", stillGoing(waiting.count)] }
+        if !held.isEmpty { lines += ["", heldBack(held.count)] }
+        if !failed.isEmpty {
+            lines += ["", "\(count(failed.count, "screen")) couldn't be inspected; the owner can retry \(failed.count == 1 ? "it" : "them") in Snag."] + failed.map { failedLine($0, screens: screens) }
+        }
         if !notes.isEmpty { lines += [""] + notes.map { "Note: \(JobSheet.oneLine($0))" } }
         if open > 0 {
             lines += ["", simulator
@@ -279,14 +392,30 @@ public enum AgentWork {
     }
 
     /// What a look again found, for the agent that asked.
+    /// Only a screen he finished looking at decides anything: one still going, or one that failed,
+    /// is named as such and its snags are counted neither gone nor still there.
     public static func lookedAgain(job: String, gone: [Snag], still: [(room: Room, snags: [Snag])], unchecked: Int, notes: [String]) -> String {
-        let left = still.reduce(0) { $0 + $1.snags.count }
-        var lines = ["# Looked again: \(JobSheet.oneLine(job))", "",
-                     "\(gone.count) \(gone.count == 1 ? "snag is" : "snags are") gone and ticked off. \(left) \(left == 1 ? "is" : "are") still there."]
-        if !gone.isEmpty { lines += ["", "## Gone"] + gone.map { "- [\(AgentServer.short($0.id))] \(JobSheet.oneLine($0.title))" } }
+        let decided = still.filter { $0.room.state == .done }
+        let going = still.filter { unfinished($0.room) && !$0.snags.isEmpty }
+        let failed = still.filter { $0.room.hasFailed && !$0.snags.isEmpty }
+        let left = decided.reduce(0) { $0 + $1.snags.count }
+        let ids = still.flatMap(\.room.snags).map(\.id) + gone.map(\.id), screens = still.map(\.room.id)
+        let undecided = unchecked + (going + failed).reduce(0) { $0 + $1.snags.count }
+        var lines = ["# Looked again: \(JobSheet.oneLine(job))", ""]
+        lines.append(gone.isEmpty && left == 0 && undecided > 0
+            ? "Nothing was decided: none of the \(undecided) reported \(undecided == 1 ? "fix" : "fixes") could be checked."
+            : "\(gone.count) \(gone.count == 1 ? "snag is" : "snags are") gone and ticked off. \(left) \(left == 1 ? "is" : "are") still there.")
+        if !gone.isEmpty { lines += ["", "## Gone"] + gone.map { "- [\(ShortID.of($0.id, among: ids))] \(JobSheet.oneLine($0.title))" } }
         if left > 0 {
             lines += ["", "## Still there", "", "He looked at it as it is now and these are still visible. Any you reported fixed are back on your list."]
-            for item in still where !item.snags.isEmpty { lines += AgentServer.lines(for: item.room, snags: item.snags) }
+            for item in decided where !item.snags.isEmpty { lines += AgentServer.lines(for: item.room, snags: item.snags, ids: ids, screens: screens) }
+        }
+        if !going.isEmpty {
+            let n = going.reduce(0) { $0 + $1.snags.count }
+            lines += ["", "\(count(going.count, "screen")) \(going.count == 1 ? "is" : "are") still being looked at, so \(count(n, "snag")) on \(going.count == 1 ? "it" : "them") \(n == 1 ? "is" : "are") undecided; call get_snags for this job in a minute, with Snag open."]
+        }
+        if !failed.isEmpty {
+            lines += ["", "\(count(failed.count, "screen")) couldn't be looked at again; \(failed.count == 1 ? "its" : "their") snags wait for the owner."] + failed.map { failedLine($0.room, screens: screens) }
         }
         if unchecked > 0 { lines += ["", "\(unchecked) reported \(unchecked == 1 ? "fix" : "fixes") couldn't be checked and \(unchecked == 1 ? "waits" : "wait") for the owner."] }
         if !notes.isEmpty { lines += [""] + notes.map { "Note: \(JobSheet.oneLine($0))" } }

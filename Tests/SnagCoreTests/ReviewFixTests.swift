@@ -220,9 +220,9 @@ final class ReviewSmallFixTests: XCTestCase {
         XCTAssertFalse(WebShot.isUnencrypted(nil))
     }
 
-    // Before: the trimmed walk-round was never saved after a restore, so the same "screenshots have
-    // gone" note came back at every launch. Saving what was restored ends it.
-    func testSavingARestoredWalkRoundForgetsTheScreenshotsThatWentMissing() throws {
+    // Screens whose screenshots have gone are kept now (the file may be on a drive that isn't
+    // connected), so saving what was restored keeps them, and they're listed again until they're back.
+    func testSavingARestoredWalkRoundKeepsTheScreenshotsThatWentMissing() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("snag-store-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = WalkRoundStore(file: folder.appendingPathComponent("walk-round.json"))
@@ -230,7 +230,8 @@ final class ReviewSmallFixTests: XCTestCase {
         let first = store.restore { $0 == "/s/kept.png" }
         XCTAssertEqual(first.missing, ["/s/gone.png"])
         store.save(first.round ?? WalkRound())
-        XCTAssertEqual(store.restore { $0 == "/s/kept.png" }.missing, [])
+        XCTAssertEqual(store.restore { $0 == "/s/kept.png" }.missing, ["/s/gone.png"])
+        XCTAssertEqual(store.restore { _ in true }.missing, [], "back again: nothing missing")
     }
 }
 

@@ -1,3 +1,5 @@
+import CoreGraphics
+import CoreText
 import Foundation
 import ImageIO
 
@@ -53,10 +55,23 @@ public struct ClaimInbox: Sendable {
             .sorted { $0.claim.at < $1.claim.at }
     }
 
-    /// Take every waiting claim out of the inbox and hand it back.
+    /// Where files that can't be read as claims are put, so they aren't tried again on every drain.
+    public var unreadable: URL { folder.appendingPathComponent("unreadable", isDirectory: true) }
+
+    /// Take every waiting claim out of the inbox and hand it back. A file that can't be read as a
+    /// claim is moved to `unreadable`, out of the way.
     public func drain() -> [Claim] {
         let waiting = pending()
         for item in waiting { try? FileManager.default.removeItem(at: item.file) }
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.pathExtension == "json" {
+            // Tried again here: a good claim that arrived since `pending()` is left for the next drain.
+            if let data = try? Data(contentsOf: file), (try? JSONDecoder().decode(Claim.self, from: data)) != nil { continue }
+            try? FileManager.default.createDirectory(at: unreadable, withIntermediateDirectories: true)
+            let target = unreadable.appendingPathComponent(file.lastPathComponent)
+            try? FileManager.default.removeItem(at: target)
+            if (try? FileManager.default.moveItem(at: file, to: target)) == nil { try? FileManager.default.removeItem(at: file) }
+        }
         return waiting.map(\.claim)
     }
 }
@@ -70,6 +85,8 @@ public extension JobBook {
         for room in jobs.flatMap(\.round.rooms) where room.snags.contains(where: { ids.contains($0.id) }) {
             updateRoom(room.id) { room in
                 for s in room.snags.indices where ids.contains(room.snags[s].id) && room.snags[s].status == .open {
+                    // The owner has ruled this is a snag: a query about it again isn't taken.
+                    if claim.kind == .query, room.snags[s].overruled != nil { continue }
                     // The latest word stands: a snag is reported fixed or queried, not both.
                     switch claim.kind {
                     case .fixed: room.snags[s].claim = claim.note; room.snags[s].query = nil
@@ -104,11 +121,18 @@ public struct AgentServer {
     public var waitLimit: TimeInterval = 50
     /// How long a request may sit before the app is taken to be closed.
     public var startLimit: TimeInterval = 25
+    /// A screen with one snag's box outlined and numbered, and that box cropped at full resolution:
+    /// JPEG data for each, or nil if the file can't be read. Drawn in memory; nothing is written.
+    public var annotate: (String, Box) -> (outlined: Data, crop: Data)? = { AgentServer.annotated($0, box: $1) }
+    /// The saved jobs, or an error an agent can act on when they can't be read. Set by the store init;
+    /// otherwise `book` is used.
+    var load: (() throws -> JobBook)?
 
     public init(version: String, store: JobStore = JobStore(), inbox: ClaimInbox = ClaimInbox()) {
         self.version = version
         self.inbox = inbox
         self.book = { AgentServer.read(store) }
+        self.load = { try AgentServer.load(store) }
         self.screenshot = { AgentServer.jpeg(of: $0) }
     }
 
@@ -118,7 +142,18 @@ public struct AgentServer {
 
     /// The saved jobs, read without touching the file. Empty if there is none yet or it can't be read.
     static func read(_ store: JobStore) -> JobBook {
-        guard let data = try? Data(contentsOf: store.file), let book = try? JSONDecoder().decode(JobBook.self, from: data) else { return JobBook() }
+        (try? load(store)) ?? JobBook()
+    }
+
+    static let unreadableJobs = "Snag's saved jobs can't be read just now, so nothing can be listed or reported. Ask the owner to open Snag, then try again."
+
+    /// The saved jobs, read without touching the file. Empty when there is no file yet; an error when
+    /// there is one that can't be read, so an agent isn't told there are no jobs when there are.
+    static func load(_ store: JobStore) throws -> JobBook {
+        guard FileManager.default.fileExists(atPath: store.file.path) else { return JobBook() }
+        guard let data = try? Data(contentsOf: store.file), let book = try? JSONDecoder().decode(JobBook.self, from: data) else {
+            throw Reply.problem(unreadableJobs)
+        }
         return book
     }
 
@@ -130,11 +165,94 @@ public struct AgentServer {
             kCGImageSourceCreateThumbnailWithTransform: true,
         ]
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return encode(image, quality: 0.82)
+    }
+
+    static func encode(_ image: CGImage, quality: Double) -> Data? {
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.82] as CFDictionary)
+        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { return nil }
         return data as Data
+    }
+
+    /// The picture the right way up (EXIF orientation applied), no larger than `edge` on its longest
+    /// side, or full size for nil.
+    static func oriented(_ source: CGImageSource, edge: Int?) -> CGImage? {
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let width = (properties?[kCGImagePropertyPixelWidth] as? Int) ?? 0, height = (properties?[kCGImagePropertyPixelHeight] as? Int) ?? 0
+        let longest = max(width, height)
+        guard longest > 0 else { return CGImageSourceCreateImageAtIndex(source, 0, nil) }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: min(edge ?? longest, longest),
+            kCGImageSourceCreateThumbnailWithTransform: true,
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+
+    /// `image` drawn no larger than `edge` on its longest side, onto a context `draw` can add to,
+    /// with the origin at the top-left.
+    static func render(_ image: CGImage, edge: Int, _ draw: (CGContext, Double, Int) -> Void = { _, _, _ in }) -> CGImage? {
+        let scale = min(1, Double(edge) / Double(max(image.width, image.height, 1)))
+        let width = max(1, Int((Double(image.width) * scale).rounded())), height = max(1, Int((Double(image.height) * scale).rounded()))
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        draw(context, scale, height)
+        return context.makeImage()
+    }
+
+    /// The screen with `box` outlined and numbered 1, sized like `jpeg(of:)`, and the box with about
+    /// 15% margin cropped from the full-size file. Nil if the file can't be read.
+    static func annotated(_ path: String, box: Box) -> (outlined: Data, crop: Data)? {
+        guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
+              let image = oriented(source, edge: nil) else { return nil }
+        let full = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        // The outline is drawn on a small copy made by ImageIO, not by drawing the whole picture down.
+        let small = oriented(source, edge: screenshotEdge) ?? image
+        let b = box.clamped
+        // In pixels, from the top-left, as the box is.
+        let rect = CGRect(x: b.x * full.width, y: b.y * full.height, width: max(b.w * full.width, 1), height: max(b.h * full.height, 1))
+
+        let outlined = render(small, edge: screenshotEdge) { context, smallScale, height in
+            // Box pixels are full-size; this copy was made smaller before it was drawn.
+            let scale = smallScale * Double(small.width) / Double(max(image.width, 1))
+            let red = CGColor(srgbRed: 1, green: 0.16, blue: 0.24, alpha: 1)
+            let edge = Double(max(context.width, context.height))
+            let line = max(3, edge / 400)
+            // Box from the top-left, in this context's bottom-left coordinates.
+            let r = CGRect(x: rect.minX * scale, y: Double(height) - rect.maxY * scale, width: rect.width * scale, height: rect.height * scale)
+            context.setStrokeColor(red)
+            context.setLineWidth(line)
+            context.stroke(r.insetBy(dx: -line / 2, dy: -line / 2))
+            // The number, in a tag above the box's top-left corner, or just inside it if there is no room above.
+            let tag = max(18, edge / 45)
+            let above = r.maxY + line / 2 + tag <= Double(height)
+            let x = min(max(0, r.minX - line / 2), Double(context.width) - tag)
+            let y = above ? r.maxY + line / 2 : max(0, r.maxY - line / 2 - tag)
+            let label = CGRect(x: x, y: y, width: tag, height: tag)
+            context.setFillColor(red)
+            context.fill(label)
+            let font = CTFontCreateWithName("Helvetica-Bold" as CFString, tag * 0.72, nil)
+            let white = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+            let text = NSAttributedString(string: "1", attributes: [
+                NSAttributedString.Key(kCTFontAttributeName as String): font,
+                NSAttributedString.Key(kCTForegroundColorAttributeName as String): white,
+            ])
+            let number = CTLineCreateWithAttributedString(text)
+            let bounds = CTLineGetBoundsWithOptions(number, .useGlyphPathBounds)
+            context.textPosition = CGPoint(x: label.midX - bounds.width / 2 - bounds.minX, y: label.midY - bounds.height / 2 - bounds.minY)
+            CTLineDraw(number, context)
+        }
+        let margin = rect.insetBy(dx: -max(rect.width * 0.15, 12), dy: -max(rect.height * 0.15, 12)).intersection(full).integral
+        guard let outlined, let first = encode(outlined, quality: 0.85),
+              let cropped = image.cropping(to: margin),
+              let fitted = max(cropped.width, cropped.height) > screenshotEdge ? render(cropped, edge: screenshotEdge) : cropped,
+              let crop = encode(fitted, quality: 0.9) else { return nil }
+        return (first, crop)
     }
 
     static let instructions = """
@@ -207,12 +325,16 @@ public struct AgentServer {
 
     struct Reply: Error {
         var text: String
-        var image: Data?
+        var images: [Data] = []
         var isError = false
+
+        init(text: String, image: Data? = nil, images: [Data] = [], isError: Bool = false) {
+            self.text = text; self.images = (image.map { [$0] } ?? []) + images; self.isError = isError
+        }
 
         var json: [String: Any] {
             var content: [[String: Any]] = [["type": "text", "text": text]]
-            if let image { content.append(["type": "image", "data": image.base64EncodedString(), "mimeType": "image/jpeg"]) }
+            for image in images { content.append(["type": "image", "data": image.base64EncodedString(), "mimeType": "image/jpeg"]) }
             return ["content": content, "isError": isError]
         }
 
@@ -230,7 +352,7 @@ public struct AgentServer {
         [
             "name": "get_snags",
             "title": "Get a job's open snags",
-            "description": "The open snags on one job, screen by screen: what is wrong, how bad, where on the screenshot, and each snag's id. Snags you have already reported fixed are listed apart. Look at a screen with get_screenshot before changing code for it.",
+            "description": "The open snags on one job, screen by screen: what is wrong, how bad, where on the screenshot, and each snag's id. Each screen says what it shows (page address, size, light or dark, image size). The same fault at several sizes is listed once with all its ids. Snags you have already reported fixed are listed apart. Look at a screen with get_screenshot before changing code for it.",
             "inputSchema": [
                 "type": "object",
                 "properties": ["job": ["type": "string", "description": "The job's name, as list_jobs gives it. May be left out when only one job has open snags."]],
@@ -240,11 +362,13 @@ public struct AgentServer {
         [
             "name": "get_screenshot",
             "title": "See a screen",
-            "description": "The screenshot of one screen, as an image, so you can see the faults for yourself. Regions in get_snags are percentages of this image from its top-left.",
+            "description": "The screenshot of one screen, as an image, so you can see the faults for yourself. Regions in get_snags are percentages of this image from its top-left. Give snag instead to get its screen with that snag's box outlined, and a second image of the box close up at full resolution.",
             "inputSchema": [
                 "type": "object",
-                "properties": ["screen": ["type": "string", "description": "The screen's id, from get_snags."]],
-                "required": ["screen"],
+                "properties": [
+                    "screen": ["type": "string", "description": "The screen's id, from get_snags."],
+                    "snag": ["type": "string", "description": "A snag's id, from get_snags: its screen comes back with the box outlined, plus the box close up."],
+                ],
             ],
             "annotations": ["readOnlyHint": true],
         ],
@@ -258,8 +382,9 @@ public struct AgentServer {
                     "snags": ["type": "array", "items": ["type": "string"], "description": "Snag ids, from get_snags."],
                     "note": ["type": "string", "description": "One or two short sentences on what you changed for this snag and where (file), for the owner. It is shown on every snag in this call, so say nothing about other snags."],
                 ],
-                "required": ["snags"],
+                "required": ["snags", "note"],
             ],
+            "annotations": ["destructiveHint": false, "idempotentHint": true],
         ],
         [
             "name": "query_snag",
@@ -273,20 +398,24 @@ public struct AgentServer {
                 ],
                 "required": ["snag", "reason"],
             ],
+            "annotations": ["destructiveHint": false, "idempotentHint": true],
         ],
         [
             "name": "inspect_page",
             "title": "Have a web page inspected",
-            "description": "Ask Snag to capture a web page, top to bottom, and inspect it for visual faults. Returns the snags found, like get_snags. Use the address the site runs at on this Mac while you are working on it (a dev server), so fixes show. Each screen inspected is a paid call on the owner's account: a long page at two sizes can be sixteen. Takes a minute or more; if it is still going when this returns, call wait_for_snag. A page that already has open snags is not inspected again: fix those and use look_again.",
+            "description": "Ask Snag to capture a web page, top to bottom, and inspect it for visual faults. Returns the snags found, like get_snags. Use the address the site runs at on this Mac while you are working on it (a dev server), so fixes show. Each screen inspected is a paid call on the owner's account: a long page at two sizes can be sixteen, and both appearances double it. whole_page false takes only the first screen at each size, one call per size. Takes a minute or more; if it is still going when this returns, call wait_for_snag. A page that already has open snags is not inspected again: fix those and use look_again.",
             "inputSchema": [
                 "type": "object",
                 "properties": [
                     "url": ["type": "string", "description": "The page's address, e.g. http://localhost:3000/pricing."],
                     "job": ["type": "string", "description": "The job these screens belong to: an existing job's name from list_jobs, or a name for a new one (the site or project's name). Needed for a local address no job is known to run at."],
                     "sizes": ["type": "array", "items": ["type": "string", "enum": ["phone", "tablet", "desktop"]], "description": "Screen sizes to capture. Phone and desktop if left out."],
+                    "whole_page": ["type": "boolean", "description": "True (the default) for top to bottom, up to eight screens a size; false for the first screen only."],
+                    "appearance": ["type": "string", "enum": ["light", "dark", "both"], "description": "The look to ask the site for. Left out: the look this page was captured in before, else dark."],
                 ],
                 "required": ["url"],
             ],
+            "annotations": ["openWorldHint": true],
         ],
         [
             "name": "inspect_simulator",
@@ -300,6 +429,7 @@ public struct AgentServer {
                 ],
                 "required": ["job"],
             ],
+            "annotations": ["openWorldHint": true],
         ],
         [
             "name": "look_again",
@@ -313,6 +443,7 @@ public struct AgentServer {
                     "screen": ["type": "string", "description": "For a simulator screen: its screen id from get_snags, once the simulator is showing it again."],
                 ],
             ],
+            "annotations": ["openWorldHint": true],
         ],
         [
             "name": "wait_for_snag",
@@ -328,30 +459,63 @@ public struct AgentServer {
     ]
 
     /// The jobs with claims still in the inbox already noted, so an agent sees what it has reported
-    /// even when Snag isn't open to take it in.
-    func current() -> JobBook {
-        var now = book()
+    /// even when Snag isn't open to take it in. Throws a reply to send back when they can't be read.
+    func current() throws -> JobBook {
+        var now = try load?() ?? book()
         for item in inbox.pending() { now.take(item.claim) }
         return now
     }
 
+    /// Ids as an agent may give them: one string, several in one string, or a list of strings.
+    static func ids(_ value: Any?) -> [String] {
+        let given: [String]
+        if let text = value as? String { given = [text] } else { given = (value as? [Any] ?? []).compactMap { $0 as? String } }
+        return given.flatMap { $0.split(whereSeparator: { $0 == "," || $0.isWhitespace }).map(String.init) }
+            .map(ShortID.cleaned).filter { !$0.isEmpty }
+    }
+
     func call(_ name: String, _ arguments: [String: Any]) -> Reply? {
+        do {
+            return try dispatch(name, arguments)
+        } catch let reply as Reply {
+            return reply
+        } catch {
+            return .problem(error.localizedDescription)
+        }
+    }
+
+    func dispatch(_ name: String, _ arguments: [String: Any]) throws -> Reply? {
         switch name {
-        case "list_jobs": return listJobs()
-        case "get_snags": return getSnags(job: arguments["job"] as? String)
-        case "get_screenshot": return getScreenshot(arguments["screen"] as? String)
+        case "list_jobs": return try listJobs()
+        case "get_snags": return try getSnags(job: arguments["job"] as? String)
+        case "get_screenshot": return try getScreenshot(arguments["screen"] as? String, snag: arguments["snag"] as? String)
         case "mark_fixed":
-            let ids = (arguments["snags"] as? [Any] ?? []).compactMap { $0 as? String }
-            return markFixed(ids, note: arguments["note"] as? String)
+            return try markFixed(Self.ids(arguments["snags"] ?? arguments["snag"]), note: arguments["note"] as? String)
         case "query_snag":
-            return querySnag(arguments["snag"] as? String, reason: arguments["reason"] as? String)
+            return try querySnag(Self.ids(arguments["snag"] ?? arguments["snags"]), reason: arguments["reason"] as? String)
         case "inspect_page":
             guard let url = (arguments["url"] as? String)?.trimmingCharacters(in: .whitespaces), !url.isEmpty else {
                 return .problem("Give the page's address.")
             }
             if let problem = WebShot.addressProblem(url) { return .problem(problem) }
             let sizes = (arguments["sizes"] as? [Any])?.compactMap { $0 as? String }
-            return ask(AgentRequest(kind: .inspect, url: url, job: arguments["job"] as? String, sizes: sizes))
+            var wholePage: Bool?
+            if let given = arguments["whole_page"] {
+                switch given {
+                case let flag as Bool: wholePage = flag
+                case let text as String where ["true", "false"].contains(text.lowercased()): wholePage = text.lowercased() == "true"
+                default: return .problem("whole_page is true or false.")
+                }
+            }
+            var appearance: String?
+            if let given = arguments["appearance"] {
+                guard let text = given as? String, let look = WebAppearance(rawValue: text.trimmingCharacters(in: .whitespaces).lowercased()) else {
+                    return .problem("appearance is light, dark or both.")
+                }
+                appearance = look.rawValue
+            }
+            return ask(AgentRequest(kind: .inspect, url: url, job: arguments["job"] as? String, sizes: sizes,
+                                    wholePage: wholePage, appearance: appearance))
         case "look_again":
             let address = (arguments["address"] as? String)?.trimmingCharacters(in: .whitespaces)
             if let address, !address.isEmpty, let problem = WebShot.addressProblem(address) { return .problem(problem) }
@@ -384,7 +548,8 @@ public struct AgentServer {
     }
 
     /// Wait for the app's answer. A fresh request the app hasn't started on means Snag may be closed:
-    /// it is opened once, and the request is withdrawn if nothing takes it.
+    /// it is opened once, and the request is withdrawn if nothing takes it. A "working" status the app
+    /// has left untouched for `RequestBox.staleAfter` is from an app that stopped, and is said to be.
     func wait(for id: UUID, fresh: Bool) -> Reply {
         var waited: TimeInterval = 0
         var woken = false
@@ -399,6 +564,7 @@ public struct AgentServer {
                     requests.clear(id)
                     return .problem(status.text)
                 case .working:
+                    if requests.isStale(id) { return .problem(RequestBox.stopped) }
                     last = status.text
                 }
             } else if !fresh {
@@ -430,16 +596,17 @@ public struct AgentServer {
         return whole.trimmingCharacters(in: CharacterSet(charactersIn: " ,;:(")) + "…"
     }
 
-    /// The first eight characters of an id: short enough to read and repeat, long enough to be one screen or snag.
-    public static func short(_ id: UUID) -> String { String(id.uuidString.prefix(8)).lowercased() }
+    /// The first eight characters of an id: short enough to read and repeat. Where two ids on one job
+    /// share them, `ShortID.of(_:among:)` gives more.
+    public static func short(_ id: UUID) -> String { String(id.uuidString.prefix(ShortID.minimum)).lowercased() }
 
     static func counts(_ job: Job) -> (open: Int, claimed: Int, queried: Int, screens: Int) {
         let snags = job.round.rooms.flatMap(\.openSnags)
         return (snags.filter(\.isUntouched).count, snags.filter(\.isClaimed).count, snags.filter(\.isQueried).count, job.round.rooms.count)
     }
 
-    func listJobs() -> Reply {
-        let jobs = current().jobs.filter { !$0.isBlank }
+    func listJobs() throws -> Reply {
+        let jobs = try current().jobs.filter { !$0.isBlank }
         guard !jobs.isEmpty else { return Reply(text: "Snag has no jobs yet. The owner adds screens in the Snag app first.") }
         var lines = ["Jobs in Snag:"]
         for job in jobs {
@@ -447,6 +614,11 @@ public struct AgentServer {
             var line = "- \(JobSheet.oneLine(job.displayName)): \(count.open) open \(count.open == 1 ? "snag" : "snags") on \(count.screens) \(count.screens == 1 ? "screen" : "screens")"
             if count.claimed > 0 { line += ", \(count.claimed) reported fixed and waiting for the owner" }
             if count.queried > 0 { line += ", \(count.queried) queried and waiting for the owner" }
+            let waiting = job.round.rooms.filter(AgentWork.unfinished).count
+            if waiting > 0 { line += ", \(waiting) still being inspected" }
+            let failed = job.round.failedCount
+            if failed > 0 { line += ", \(failed) couldn't be inspected" }
+            if let signOff = job.round.standingSignOff { line += ", signed off by the owner on \(SignOff.day(signOff.at))" }
             line += ". Project folder: \(job.projectFolder ?? "not chosen")."
             lines.append(line)
         }
@@ -469,13 +641,41 @@ public struct AgentServer {
         return .failure(.problem("No job called \"\(name)\". Jobs: \(names)."))
     }
 
-    func getSnags(job name: String?) -> Reply {
-        let job: Job
-        switch find(name, in: current()) {
-        case .success(let found): job = found
-        case .failure(let reply): return reply
+    /// What get_snags says about screens that aren't finished: still going, or failed.
+    static func screenNotes(_ rooms: [Room]) -> [String] {
+        var lines: [String] = []
+        let waiting = rooms.filter(AgentWork.unfinished)
+        if !waiting.isEmpty { lines += ["", AgentWork.stillGoing(waiting.count)] }
+        let held = rooms.filter(\.isHeld)
+        if !held.isEmpty { lines += ["", AgentWork.heldBack(held.count)] }
+        let failed = rooms.filter(\.hasFailed)
+        let screens = rooms.map(\.id)
+        if !failed.isEmpty {
+            lines += ["", "\(AgentWork.count(failed.count, "screen")) couldn't be inspected; the owner can retry \(failed.count == 1 ? "it" : "them") in Snag."] + failed.map { AgentWork.failedLine($0, screens: screens) }
         }
+        return lines
+    }
+
+    /// Only one snag a screen, each at its own size and look: two snags on one screen with one title,
+    /// or two slices of one size, are different faults and are listed apart.
+    static func groupable(_ group: [(room: Room, snag: Snag)]) -> Bool {
+        guard group.count > 1, Set(group.map(\.room.id)).count == group.count else { return false }
+        let places = group.compactMap { $0.room.webOrigin.map { "\($0.size.rawValue) \($0.look.rawValue)" } }
+        return places.count == group.count && Set(places).count == places.count
+    }
+
+    /// The same fault at several sizes of one page: open snags still to do whose screens have the
+    /// same page address and whose titles match, trimmed and in any case. Display only.
+    static func groupKey(_ room: Room, _ snag: Snag) -> String? {
+        guard !snag.raisedByOwner, let url = room.webOrigin?.url else { return nil }
+        return url + "\n" + JobSheet.oneLine(snag.title).lowercased()
+    }
+
+    func getSnags(job name: String?) throws -> Reply {
+        let job = try find(name, in: current()).get()
         let rooms = job.round.rooms.filter { !$0.openSnags.isEmpty }
+        let ids = job.round.rooms.flatMap(\.snags).map(\.id), screens = job.round.rooms.map(\.id)
+        func short(_ id: UUID) -> String { ShortID.of(id, among: ids) }
         var lines = ["# Snag list: \(JobSheet.oneLine(job.displayName))", ""]
         lines.append("Project folder: \(job.projectFolder ?? "not chosen in Snag").")
         let house = HouseRules.lines(job.houseRules)
@@ -485,26 +685,45 @@ public struct AgentServer {
             lines += house.map { "- \($0)" }
             lines.append("")
         }
+        let notes = Self.screenNotes(job.round.rooms)
         guard rooms.contains(where: { $0.openSnags.contains(where: \.isUntouched) }) else {
             let count = Self.counts(job)
-            lines.append(count.claimed + count.queried == 0 ? "No open snags."
+            lines.append(count.claimed + count.queried == 0 ? "No open snags on the screens inspected."
                          : "Nothing left to do: \(count.claimed) reported fixed and \(count.queried) queried, waiting for the owner in Snag.")
-            return Reply(text: lines.joined(separator: "\n"))
+            return Reply(text: (lines + notes).joined(separator: "\n"))
         }
         lines.append("Visual faults found on these screens. Regions are percentages of the screenshot, from its top-left.")
+
+        var groups: [String: [(room: Room, snag: Snag)]] = [:]
+        for room in rooms { for snag in room.openSnags where snag.isUntouched { if let key = Self.groupKey(room, snag) { groups[key, default: []].append((room, snag)) } } }
+        groups = groups.filter { Self.groupable($0.value) }
+
         var waiting: [String] = []
         var queried: [String] = []
         for room in rooms {
             let todo = room.openSnags.filter(\.isUntouched)
             for snag in room.openSnags where snag.isClaimed {
-                waiting.append("- [\(Self.short(snag.id))] \(JobSheet.oneLine(snag.title))")
+                waiting.append("- [\(short(snag.id))] \(JobSheet.oneLine(snag.title))")
             }
             for snag in room.openSnags where snag.isQueried {
-                queried.append("- [\(Self.short(snag.id))] \(JobSheet.oneLine(snag.title)). Queried because: \(JobSheet.oneLine(snag.query ?? ""))")
+                queried.append("- [\(short(snag.id))] \(JobSheet.oneLine(snag.title)). Queried because: \(JobSheet.oneLine(snag.query ?? ""))")
             }
             guard !todo.isEmpty else { continue }
-            lines += Self.lines(for: room, snags: todo)
+            lines += Self.heading(for: room, screens: screens)
+            for snag in todo {
+                defer { lines += Self.ownerNotes(for: snag) }
+                guard let key = Self.groupKey(room, snag), let group = groups[key], group.count > 1 else {
+                    lines.append(Self.line(for: snag, ids: ids))
+                    continue
+                }
+                if group[0].snag.id == snag.id {
+                    lines.append(Self.groupLine(group, ids: ids))
+                } else {
+                    lines.append("- [\(short(snag.id))] Same as [\(short(group[0].snag.id))] above.")
+                }
+            }
         }
+        lines += notes
         if !waiting.isEmpty {
             lines += ["", "## Already reported fixed", "", "Waiting for the owner to check. Leave these alone unless asked."] + waiting
         }
@@ -514,71 +733,197 @@ public struct AgentServer {
         return Reply(text: lines.joined(separator: "\n"))
     }
 
-    /// One screen's heading and these snags of its, as an agent is given them.
-    static func lines(for room: Room, snags: [Snag]) -> [String] {
-        var lines = ["", "## \(JobSheet.oneLine(room.screen ?? room.label))", "",
-                     "Screen id: \(short(room.id)). Screenshot file: \(room.imagePath)", ""]
-        for snag in snags {
-            let box = snag.box
-            let region = "x \(JobSheet.percent(box.x)), y \(JobSheet.percent(box.y)), \(JobSheet.percent(box.w)) wide, \(JobSheet.percent(box.h)) tall"
-            lines.append("- [\(short(snag.id))] **\(JobSheet.oneLine(snag.title))** (\(snag.severity.rawValue)). \(JobSheet.oneLine(snag.detail)) Region: \(region).")
+    /// The first words an agent is given on a snag the owner overruled its query about.
+    public static let overruledLead = "The owner says this is a snag"
+
+    /// What the owner's rulings say about an open snag, under its line: a query of the agent's they
+    /// overruled, and a reported fix a look again found still there. Nothing once it is closed.
+    static func ownerNotes(for snag: Snag) -> [String] {
+        guard snag.status == .open else { return [] }
+        var notes: [String] = []
+        if let reason = snag.overruled {
+            notes.append("  \(overruledLead) (you queried: \"\(JobSheet.oneLine(reason))\"). Fix it; don't query it again.")
         }
-        return lines
+        if let seen = snag.stillThere {
+            notes.append("  You reported this fixed; he still saw it on \(seenDate(seen)).")
+        }
+        return notes
     }
 
-    func getScreenshot(_ screen: String?) -> Reply {
-        guard let wanted = screen?.trimmingCharacters(in: .whitespaces).lowercased(), !wanted.isEmpty else {
-            return .problem("Give the screen's id, from get_snags.")
+    static func seenDate(_ date: Date) -> String {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_GB")
+        format.dateFormat = "d MMMM yyyy 'at' HH:mm"
+        return format.string(from: date)
+    }
+
+    /// A screen's heading as an agent is given it: its name, id, file and what it shows.
+    static func heading(for room: Room, screens: [UUID] = []) -> [String] {
+        let id = screens.isEmpty ? short(room.id) : ShortID.of(room.id, among: screens)
+        var lines = ["", "## \(JobSheet.oneLine(room.screen ?? room.label))", "",
+                     "Screen id: \(id). Screenshot file: \(room.imagePath)\(JobSheet.gone(room) ? " (screenshot gone)" : "")"]
+        if let context = JobSheet.context(for: room) { lines.append(context) }
+        return lines + [""]
+    }
+
+    static func line(for snag: Snag, ids: [UUID] = []) -> String {
+        let id = ids.isEmpty ? short(snag.id) : ShortID.of(snag.id, among: ids)
+        return "- [\(id)] **\(JobSheet.oneLine(snag.title))** (\(snag.severity.rawValue)\(JobSheet.ownerMark(snag))). \(JobSheet.detailText(snag))Region: \(JobSheet.region(snag.box))."
+    }
+
+    /// One fault seen on several screens of a page, listed once with every id and where each is.
+    static func groupLine(_ group: [(room: Room, snag: Snag)], ids: [UUID]) -> String {
+        let origins = group.map { $0.room.webOrigin }
+        let looks = Set(origins.compactMap { $0?.look })
+        var names = origins.map { origin in
+            guard let origin else { return "screen" }
+            return origin.size.rawValue + (looks.count > 1 ? " \(origin.look.rawValue)" : "")
         }
-        let rooms = current().jobs.flatMap(\.round.rooms).filter { $0.id.uuidString.lowercased().hasPrefix(wanted) }
-        guard let room = rooms.first, rooms.count == 1 else {
-            return .problem(rooms.isEmpty ? "No screen with the id \(wanted). Ids come from get_snags." : "More than one screen starts with \(wanted). Use the whole id.")
+        if Set(names).count < names.count {
+            names = zip(names, origins).map { name, origin in name + " screen \(origin?.slice ?? 1)" }
+        }
+        var seen: [String] = []
+        for name in names where !seen.contains(name) { seen.append(name) }
+        let places = seen.count > 1 ? seen.dropLast().joined(separator: ", ") + " and " + seen.last! : seen.joined()
+        let first = group[0].snag
+        let severity = group.contains { $0.snag.severity == .major } ? Severity.major : first.severity
+        let regions = zip(names, group).map { "\($0) \(JobSheet.region($1.snag.box))" }.joined(separator: "; ")
+        return "- [\(group.map { ShortID.of($0.snag.id, among: ids) }.joined(separator: ", "))] **\(JobSheet.oneLine(first.title))** (\(severity.rawValue)), seen on \(places). \(JobSheet.oneLine(first.detail)) Regions: \(regions)."
+    }
+
+    /// One screen's heading and these snags of its, as an agent is given them. `ids` and `screens`
+    /// are every snag and screen id on the job, so each id shown is long enough to name one.
+    static func lines(for room: Room, snags: [Snag], ids: [UUID] = [], screens: [UUID] = []) -> [String] {
+        heading(for: room, screens: screens) + snags.map { line(for: $0, ids: ids) }
+    }
+
+    func getScreenshot(_ screen: String?, snag: String?) throws -> Reply {
+        let wantedSnag = ShortID.cleaned(snag ?? ""), wantedScreen = ShortID.cleaned(screen ?? "")
+        guard !wantedSnag.isEmpty || !wantedScreen.isEmpty else {
+            return .problem("Give the screen's id, or a snag's id, from get_snags.")
+        }
+        let book = try current()
+        let rooms = book.jobs.flatMap(\.round.rooms)
+        let snags = rooms.flatMap { room in room.snags.map { (room: room, snag: $0) } }
+        if !wantedSnag.isEmpty {
+            let found: (room: Room, snag: Snag)
+            switch ShortID.match(wantedSnag, in: snags, id: \.snag.id) {
+            case .one(let match): found = match
+            case .tooShort: return .problem(AgentWork.tooShort("snag", wantedSnag))
+            case .none: return .problem("No snag with the id \(wantedSnag). Ids come from get_snags.")
+            case .many: return .problem("More than one snag starts with \(wantedSnag). Use more of the id.")
+            }
+            guard let pictures = annotate(found.room.imagePath, found.snag.box) else {
+                return .problem("The screenshot can't be read any more: \(found.room.imagePath)")
+            }
+            let text = "\(JobSheet.oneLine(found.room.screen ?? found.room.label)): [\(wantedSnag)] **\(JobSheet.oneLine(found.snag.title))**, region \(JobSheet.region(found.snag.box)). The first image is the screen with this box outlined and numbered 1; the second is the box close up at full resolution, with some margin. The full-size file is at \(found.room.imagePath)"
+            return Reply(text: text, images: [pictures.outlined, pictures.crop])
+        }
+        let room: Room
+        var lead = ""
+        switch ShortID.match(wantedScreen, in: rooms, id: \.id) {
+        case .one(let match): room = match
+        case .tooShort: return .problem(AgentWork.tooShort("screen", wantedScreen))
+        case .many: return .problem("More than one screen starts with \(wantedScreen). Use more of the id.")
+        case .none:
+            // A snag's id given as the screen: its screen is what was meant.
+            guard case .one(let match) = ShortID.match(wantedScreen, in: snags, id: \.snag.id) else {
+                return .problem("No screen with the id \(wantedScreen). Ids come from get_snags.")
+            }
+            room = match.room
+            lead = "\(wantedScreen) is a snag's id; this is its screen (pass it as snag to have its box outlined). "
         }
         guard let image = screenshot(room.imagePath) else {
             return .problem("The screenshot can't be read any more: \(room.imagePath)")
         }
-        return Reply(text: "\(JobSheet.oneLine(room.screen ?? room.label)). The full-size file is at \(room.imagePath)", image: image)
+        return Reply(text: "\(lead)\(JobSheet.oneLine(room.screen ?? room.label)). The full-size file is at \(room.imagePath)", image: image)
     }
 
-    func markFixed(_ ids: [String], note: String?) -> Reply {
-        let wanted = ids.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " []")).lowercased() }.filter { !$0.isEmpty }
-        guard !wanted.isEmpty else { return .problem("Give the ids of the snags you fixed, from get_snags.") }
-        let open = current().jobs.flatMap(\.round.rooms).flatMap(\.openSnags)
-        var found: [Snag] = []
-        var unknown: [String] = []
+    /// The snags these ids name, and why any of them can't be acted on: already closed by the owner,
+    /// too short, or matching more than one. Ids that name nothing are listed apart.
+    func resolve(_ wanted: [String], in book: JobBook) -> (found: [Snag], refused: [String], unknown: [String]) {
+        let all = book.jobs.flatMap(\.round.rooms).flatMap(\.snags)
+        var found: [Snag] = [], refused: [String] = [], unknown: [String] = []
         for id in wanted {
-            let matches = open.filter { $0.id.uuidString.lowercased().hasPrefix(id) }
-            if matches.count == 1 { found.append(matches[0]) } else { unknown.append(id) }
+            switch ShortID.match(id, in: all, id: \.id) {
+            case .one(let snag):
+                switch snag.status {
+                case .fixed: refused.append("\(id) is already fixed: the owner closed it")
+                case .notASnag: refused.append("\(id) was dismissed by the owner as not a snag; leave it")
+                case .open: if !found.contains(where: { $0.id == snag.id }) { found.append(snag) }
+                }
+            case .tooShort: refused.append("\(id) is too short: give at least the first \(ShortID.minimum) characters, as get_snags shows them")
+            case .many: refused.append("\(id) matches more than one snag: give more of the id")
+            case .none: unknown.append(id)
+            }
         }
+        return (found, refused, unknown)
+    }
+
+    static func explain(_ refused: [String], _ unknown: [String]) -> String {
+        var parts: [String] = []
+        if !refused.isEmpty { parts.append("Not reported: \(refused.joined(separator: "; ")).") }
+        if !unknown.isEmpty { parts.append("Not found, so not reported: \(unknown.joined(separator: ", ")). Ids come from get_snags.") }
+        return parts.joined(separator: " ")
+    }
+
+    func markFixed(_ wanted: [String], note: String?) throws -> Reply {
+        guard !wanted.isEmpty else { return .problem("Give the ids of the snags you fixed, from get_snags.") }
+        let (found, refused, unknown) = resolve(wanted, in: try current())
         guard !found.isEmpty else {
-            return .problem("None of those ids is an open snag: \(unknown.joined(separator: ", ")). Ids come from get_snags.")
+            if refused.isEmpty { return .problem("None of those ids is an open snag: \(unknown.joined(separator: ", ")). Ids come from get_snags.") }
+            return .problem(Self.explain(refused, unknown))
         }
-        let words = JobSheet.oneLine(note ?? "")
-        do {
-            try inbox.add(Claim(snags: found.map(\.id), note: Self.trimmed(words)))
-        } catch {
-            return .problem("Couldn't tell Snag: \(error.localizedDescription)")
+        let words = Self.trimmed(JobSheet.oneLine(note ?? ""))
+        var text: String
+        if words.isEmpty {
+            // No note this time: an earlier one stands, and a first report needs one.
+            let noted = found.filter { !JobSheet.oneLine($0.claim ?? "").isEmpty }
+            let bare = found.filter { JobSheet.oneLine($0.claim ?? "").isEmpty }
+            guard !noted.isEmpty else {
+                return .problem(([ "Give a note of what you changed and where, so the owner can check it. Nothing was reported."] + [Self.explain(refused, unknown)]).filter { !$0.isEmpty }.joined(separator: " "))
+            }
+            text = "Already reported fixed, and the earlier note is kept: \(noted.map { "\(JobSheet.oneLine($0.title)) (\(JobSheet.oneLine($0.claim ?? "")))" }.joined(separator: "; "))."
+            if !bare.isEmpty {
+                text += " Not reported, because a note is needed the first time: \(bare.map { ShortID.of($0.id, among: found.map(\.id)) }.joined(separator: ", "))."
+            }
+        } else {
+            do {
+                try inbox.add(Claim(snags: found.map(\.id), note: words))
+            } catch {
+                return .problem("Couldn't tell Snag: \(error.localizedDescription)")
+            }
+            text = "Reported \(found.count) fixed: \(found.map { JobSheet.oneLine($0.title) }.joined(separator: "; ")). They stay open in Snag until the owner checks them there with Look again."
         }
-        var text = "Reported \(found.count) fixed: \(found.map { JobSheet.oneLine($0.title) }.joined(separator: "; ")). They stay open in Snag until the owner checks them there with Look again."
-        if !unknown.isEmpty { text += " Not found, so not reported: \(unknown.joined(separator: ", "))." }
+        let rest = Self.explain(refused, unknown)
+        if !rest.isEmpty { text += " " + rest }
         return Reply(text: text)
     }
 
-    func querySnag(_ id: String?, reason: String?) -> Reply {
-        let wanted = (id ?? "").trimmingCharacters(in: CharacterSet(charactersIn: " []")).lowercased()
+    func querySnag(_ wanted: [String], reason: String?) throws -> Reply {
         guard !wanted.isEmpty else { return .problem("Give the snag's id, from get_snags.") }
         let words = JobSheet.oneLine(reason ?? "")
         guard !words.isEmpty else { return .problem("Give the reason, so the owner can check it.") }
-        let matches = current().jobs.flatMap(\.round.rooms).flatMap(\.openSnags).filter { $0.id.uuidString.lowercased().hasPrefix(wanted) }
-        guard let snag = matches.first, matches.count == 1 else {
-            return .problem("\(wanted) isn't an open snag. Ids come from get_snags.")
+        let (all, refusedFirst, unknown) = resolve(wanted, in: try current())
+        // The owner has ruled on these already: they are snags. Not queried again.
+        let overruled = all.filter { $0.overruled != nil }
+        let found = all.filter { $0.overruled == nil }
+        func ruled(_ snag: Snag) -> String { Self.ownerNotes(for: snag).first?.trimmingCharacters(in: .whitespaces) ?? "" }
+        let refused = refusedFirst + overruled.map { "\(ShortID.of($0.id, among: all.map(\.id))): \(ruled($0).dropLast())" }
+        guard !found.isEmpty else {
+            if overruled.count == 1, refusedFirst.isEmpty, unknown.isEmpty { return .problem(ruled(overruled[0])) }
+            if refused.isEmpty { return .problem("\(unknown.joined(separator: ", ")) isn't an open snag. Ids come from get_snags.") }
+            return .problem(Self.explain(refused, unknown))
         }
         do {
-            try inbox.add(Claim(snags: [snag.id], note: Self.trimmed(words), kind: .query))
+            try inbox.add(Claim(snags: found.map(\.id), note: Self.trimmed(words), kind: .query))
         } catch {
             return .problem("Couldn't tell Snag: \(error.localizedDescription)")
         }
-        return Reply(text: "Queried: \(JobSheet.oneLine(snag.title)). It stays open in Snag, with your reason, until the owner rules. Leave the code for it as it is.")
+        var text = "Queried: \(found.map { JobSheet.oneLine($0.title) }.joined(separator: "; ")). \(found.count == 1 ? "It stays" : "They stay") open in Snag, with your reason, until the owner rules. Leave the code for \(found.count == 1 ? "it" : "them") as it is."
+        let rest = Self.explain(refused, unknown)
+        if !rest.isEmpty { text += " " + rest }
+        return Reply(text: text)
     }
 
     /// The prompt the owner pastes where their agent is. For a site, it has the agent check its own

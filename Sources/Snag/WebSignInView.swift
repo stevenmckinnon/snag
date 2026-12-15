@@ -75,7 +75,7 @@ struct WebSignInView: View {
                 .foregroundStyle(browser.problem == nil ? Theme.inkDim : Theme.major)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            Button("Sign Out of All Sites") { Task { await browser.signOutEverywhere() } }
+            Button("Sign out of all sites…") { Task { await browser.signOutEverywhere() } }
                 .buttonStyle(PaperButtonStyle(prominent: false))
                 .disabled(browser.signingOut)
                 .help("Forget every sign-in, cookie and stored page data Snag holds. Later captures see sites as a stranger would.")
@@ -131,11 +131,11 @@ final class WebSignInBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
         webView.load(URLRequest(url: url))
     }
 
-    /// Forgets every sign-in in the shared store, then reloads the page so it shows signed out.
+    /// Asks first, then forgets every sign-in in the shared store and reloads the page so it shows signed out.
     func signOutEverywhere() async {
         signingOut = true
-        await WebSession.forget()
-        signingOut = false
+        defer { signingOut = false }
+        guard await WebSession.askThenForget() else { return }
         problem = nil
         said = "Signed out of every site. Captures now see sites as a stranger would."
         if webView.url != nil { webView.reload() }

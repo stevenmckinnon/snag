@@ -17,6 +17,19 @@ enum WebSession {
     }
 
     /// The store's cookies, so the sitemap can be read as the signed-in owner too.
+    /// Ask first ("Sign out of every site?"), then sign out of every site. True if it did. For File ›
+    /// Sign Out of All Sites and the sign-in window's button alike.
+    static func askThenForget() async -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Sign out of every site?"
+        alert.informativeText = "Captures will see sites as a stranger would. You'll have to sign in again."
+        alert.addButton(withTitle: "Sign Out")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        await forget()
+        return true
+    }
+
     static func cookies(in store: WKWebsiteDataStore? = nil) async -> [HTTPCookie] {
         await (store ?? self.store).httpCookieStore.allCookies()
     }
@@ -32,6 +45,8 @@ final class WebCapture: NSObject, WKNavigationDelegate {
         var wholePage = false
         var everyPage = false
         var pageLimit = Sitemap.defaultLimit
+        /// Stop once this many screenshots are taken. Nil: every page, size and slice.
+        var limit: Int?
         /// A dated folder is made inside this one.
         var folder: URL = AppFolders.captures
     }
@@ -183,9 +198,12 @@ final class WebCapture: NSObject, WKNavigationDelegate {
         let total = pages.count * request.sizes.count * looks.count
         var step = 0
         var firstProblem: String?
+        var budget = CaptureBudget(limit: request.limit)
         pageLoop: for page in pages {
             for size in request.sizes {
                 for look in looks {
+                    // As many as were wanted: the rest of the pages, sizes and slices aren't taken.
+                    if budget.isSpent { break pageLoop }
                     if Task.isCancelled {
                         discardWritten()
                         throw CancellationError()
@@ -195,8 +213,9 @@ final class WebCapture: NSObject, WKNavigationDelegate {
                     progress("Capturing \(what) (\(step) of \(total))")
                     do {
                         let files = try await capture(page, label: what, size: size, look: look, named: looks.count > 1 ? look : nil,
-                                                      wholePage: request.wholePage, into: folder, notes: &outcome.notes,
+                                                      wholePage: request.wholePage, budget: budget, into: folder, notes: &outcome.notes,
                                                       saved: { written.append($0); saved($0) })
+                        budget.took(files.count)
                         outcome.files += files
                         for (index, file) in files.enumerated() {
                             outcome.origins[file.standardizedFileURL.path] =
@@ -230,7 +249,7 @@ final class WebCapture: NSObject, WKNavigationDelegate {
 
     /// One page at one size in one appearance: a single screenshot, or up to `WebShot.maxSlices` going down the page.
     private func capture(_ page: URL, label: String, size: WebSize, look: WebAppearance, named: WebAppearance?, wholePage: Bool,
-                         into folder: URL, notes: inout [String], saved: (URL) -> Void) async throws -> [URL] {
+                         budget: CaptureBudget = CaptureBudget(limit: nil), into folder: URL, notes: inout [String], saved: (URL) -> Void) async throws -> [URL] {
         let frame = NSRect(x: 0, y: 0, width: size.width, height: size.height)
         window.setContentSize(frame.size)
         webView.frame = frame
@@ -274,6 +293,7 @@ final class WebCapture: NSObject, WKNavigationDelegate {
             if WebShot.slicesCutShort(pageHeight: height, viewportHeight: size.height, coveredAtTop: covered) {
                 notes.append("\(label): the page is longer than \(WebShot.maxSlices) screens. Captured the first \(WebShot.maxSlices).")
             }
+            offsets = budget.fitting(offsets)
         }
 
         var files: [URL] = []
@@ -298,10 +318,11 @@ final class WebCapture: NSObject, WKNavigationDelegate {
                 picture = try await snapshot(size)
                 if picture.isBlank { notes.append("\(label): the picture came out as one flat colour. The page may not have drawn.") }
             }
-            guard let png = picture.representation(using: .png, properties: [:]) else { continue }
+            guard let image = picture.cgImage else { continue }
             let name = WebShot.fileName(for: page, size: size, appearance: named, slice: offsets.count > 1 ? index + 1 : nil)
             let file = Self.unused(name, in: folder)
-            try png.write(to: file, options: .atomic)
+            // Encoded off the main thread: a desktop slice is a large PNG, and there can be hundreds.
+            try await Task.detached(priority: .userInitiated) { try ImageFiles.writePNG(image, to: file) }.value
             files.append(file)
             saved(file)
         }

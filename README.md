@@ -48,6 +48,9 @@ isn't, he says so and how to fix it, and the message clears by itself when you c
 The same limit (40 unless you change it) caps one drop, one choice of files and one web capture. He
 says what was held back.
 
+**Stop** in the header (File › Stop Inspecting, ⌘.) halts the job's inspections; nothing is lost, and
+**Carry on** (⇧⌘.) starts the screens you stopped.
+
 ## The snag list
 
 1. **Stickers.** Red would hold up a release, amber wouldn't. Click a sticker or a row to see the
@@ -67,7 +70,19 @@ says what was held back.
    local address (your dev server, asked for once), since a fix shows there before it's live. When an
    agent has reported fixes, **Check them** does this for every screen it touched, and **Accept all**
    ticks them off on its word. A reported fix he still sees goes back on the agent's list.
-5. **Sign off** once every screen is inspected and nothing is open.
+5. **Add a snag…** under the screen's name raises one he missed: a title, more if you like, how bad,
+   and a click on the screenshot to say where (or the whole screen). It is marked "Added by you"
+   in the list and "Raised by the owner" in the hand-over and the report. He never re-checks it; you close it.
+6. **Dismissed** at the foot of a screen's list holds what you ruled "Not a snag", each with **Put back**.
+   Every ruling can be undone (⌘Z).
+7. **Sign off** once every screen is inspected and nothing is open. The date and the counts are kept;
+   a new screen, a fresh inspection or a newly open snag un-signs the job.
+8. **Export Report…** (File menu, ⇧⌘E, or the button beside Copy) saves the job as one HTML file with
+   marked screenshots, for a client or teammate.
+
+The Snags menu has shortcuts for all of it: ⌘] and ⌘[ for the next and previous snag, ⌘↓ and ⌘↑ for
+screens, ⌘↩ Fixed, ⌘⌫ Not a snag, ⇧⌘⌫ Reopen, ⌘R Look again, ⇧⌘A Add a snag, ⌥⌘S Sign off. They act on the main window only, and not while
+you are typing.
 
 ## Jobs
 
@@ -86,7 +101,7 @@ your agent, and is where Terminal opens if you hand over that way.
 ## Marking him against your decisions
 
 Every decision you make is kept with a copy of its screenshot: **Fixed** (or a look again that sees it
-gone) is a real fault, **Not a snag** is a false one, and **He missed one…** under the screen's name
+gone) is a real fault, **Not a snag** is a false one, and a snag you add yourself (**Add a snag…**)
 records a fault he didn't raise. Settings › General shows how many are kept. They are the test for any
 change to his rules or model:
 
@@ -101,7 +116,7 @@ Snag --rulings --run --house try.md   # or a file of rules to try before saving 
 
 A run reports three numbers: real faults still raised (a drop means the change lost something), faults
 you wrote in that are now raised (a rise means it found something), and dismissed things raised again
-(lower is better). Only "He missed one" can show a change finding more, since the rest are things he
+(lower is better). Only a snag you added can show a change finding more, since the rest are things he
 already raised.
 
 ## Agents
@@ -225,6 +240,7 @@ swift run Snag --web https://example.com --sizes phone,desktop --whole-page --si
 swift run Snag --windows                       # windows he could watch
 swift run Snag --watch <window id> --seconds 30
 swift run Snag --render out.png shot.png …     # draw the main window with sample findings
+                                               # --state held|readonly|dismissed|cost|agent|stop|addsnag|ownersnag|signedoff, --size WxH
 swift run Snag --perch-render out.png          # the perch in every state
 swift run Snag --picker-render out.png         # the window picker
 swift run Snag --web-sheet out.png             # the web page sheet

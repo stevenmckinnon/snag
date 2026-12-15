@@ -1,5 +1,6 @@
 import Foundation
 import ImageIO
+import CryptoKit
 
 /// Where a snag is on the screenshot, as fractions of its width and height (origin top-left).
 public struct Box: Codable, Equatable, Sendable {
@@ -20,6 +21,21 @@ public struct Box: Codable, Equatable, Sendable {
     }
 
     public var centre: (x: Double, y: Double) { (x + w / 2, y + h / 2) }
+
+    /// The whole screenshot: where a snag goes that the owner raised without pointing at a place.
+    public static let whole = Box(x: 0, y: 0, w: 1, h: 1)
+
+    /// Covers the whole screenshot, so it says nothing about where.
+    public var isWhole: Bool { x <= 0 && y <= 0 && w >= 1 && h >= 1 }
+
+    /// A small box centred on a point the owner picked (fractions of the width and height, from the
+    /// top-left), kept on the picture.
+    public static func around(x: Double, y: Double, size: Double = 0.06) -> Box {
+        func unit(_ v: Double) -> Double { v.isFinite ? min(max(v, 0), 1) : 0.5 }
+        let half = size / 2
+        let left = min(max(unit(x) - half, 0), 1 - size), top = min(max(unit(y) - half, 0), 1 - size)
+        return Box(x: left, y: top, w: size, h: size).clamped
+    }
 }
 
 public enum Severity: String, Codable, Sendable {
@@ -49,14 +65,31 @@ public struct Snag: Codable, Identifiable, Equatable, Sendable {
     /// Set when a coding agent doubts this is a snag, with its reason. The agent can only ask: the snag
     /// stays open, and nothing is learned from it, until the owner rules.
     public var query: String?
+    /// Set when the owner ruled "Still a snag" on an agent's query: the reason the agent gave, so the
+    /// agent is told the owner has ruled and doesn't query it again. Cleared once it is fixed or dismissed.
+    public var overruled: String?
+    /// Set when a look again found it still there after an agent reported it fixed: when he saw it.
+    /// Cleared once it is fixed or dismissed.
+    public var stillThere: Date?
+    /// The owner wrote it in themselves (he missed it). It is on the list like any other snag, but it
+    /// is never sent to him: not in an inspection, not in a look again, not on the "not a snag" list.
+    public var raisedByOwner: Bool
 
     public init(id: UUID = UUID(), title: String, detail: String, severity: Severity, box: Box, status: SnagStatus = .open,
-                claim: String? = nil, query: String? = nil) {
+                claim: String? = nil, query: String? = nil, overruled: String? = nil, stillThere: Date? = nil,
+                raisedByOwner: Bool = false) {
         self.id = id; self.title = title; self.detail = detail
         self.severity = severity; self.box = box; self.status = status; self.claim = claim; self.query = query
+        self.overruled = overruled; self.stillThere = stillThere; self.raisedByOwner = raisedByOwner
     }
 
-    enum CodingKeys: String, CodingKey { case id, title, detail, severity, box, status, claim, query }
+    enum CodingKeys: String, CodingKey { case id, title, detail, severity, box, status, claim, query, overruled, stillThere, raisedByOwner }
+
+    /// Open, and he can check it on a look again: one he raised, not one the owner wrote in.
+    public var isCheckable: Bool { status == .open && !raisedByOwner }
+
+    /// Open, and the owner has overruled an agent's query about it.
+    public var isOverruled: Bool { status == .open && overruled != nil }
 
     /// Open, and an agent has asked whether it is a snag at all.
     public var isQueried: Bool { status == .open && query != nil }
@@ -72,12 +105,38 @@ public struct Snag: Codable, Identifiable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         title = try c.decode(String.self, forKey: .title)
         box = try c.decode(Box.self, forKey: .box)
-        id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
-        detail = (try? c.decode(String.self, forKey: .detail)) ?? ""
-        severity = (try? c.decode(Severity.self, forKey: .severity)) ?? .minor
-        status = (try? c.decode(SnagStatus.self, forKey: .status)) ?? .open
-        claim = (try? c.decodeIfPresent(String.self, forKey: .claim)) ?? nil
-        query = (try? c.decodeIfPresent(String.self, forKey: .query)) ?? nil
+        id = c.lenient(UUID.self, .id, or: UUID(), decoder)
+        detail = c.lenient(String.self, .detail, or: "", decoder)
+        severity = c.lenient(Severity.self, .severity, or: .minor, decoder)
+        status = c.lenient(SnagStatus.self, .status, or: .open, decoder)
+        claim = c.lenientOptional(String.self, .claim, decoder)
+        query = c.lenientOptional(String.self, .query, decoder)
+        overruled = c.lenientOptional(String.self, .overruled, decoder)
+        stillThere = c.lenientOptional(Date.self, .stillThere, decoder)
+        raisedByOwner = c.lenient(Bool.self, .raisedByOwner, or: false, decoder)
+    }
+
+    /// The owner's mark is written only when set, so a snag he raised is saved as it always was.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(title, forKey: .title)
+        try c.encode(detail, forKey: .detail)
+        try c.encode(severity, forKey: .severity)
+        try c.encode(box, forKey: .box)
+        try c.encode(status, forKey: .status)
+        try c.encodeIfPresent(claim, forKey: .claim)
+        try c.encodeIfPresent(query, forKey: .query)
+        try c.encodeIfPresent(overruled, forKey: .overruled)
+        try c.encodeIfPresent(stillThere, forKey: .stillThere)
+        if raisedByOwner { try c.encode(true, forKey: .raisedByOwner) }
+    }
+
+    /// What was said to an agent about it no longer applies once it is closed.
+    public mutating func tidyNotes() {
+        guard status != .open else { return }
+        overruled = nil
+        stillThere = nil
     }
 }
 
@@ -101,14 +160,25 @@ public struct Room: Codable, Identifiable, Equatable, Sendable {
     /// Set on a screen he captured from a simulator for an agent: the device's name, so a look again
     /// can capture that device afresh once the agent has put the screen back up.
     public var simulator: String?
+    /// Waiting, and held back by the owner (Stop inspecting, or "Not now" on the cost): the queue
+    /// skips it until they carry on. Kept with the screen, so a relaunch doesn't start it either.
+    public var held: Bool = false
+    /// The fingerprint (`FilePrint`) of the picture as he last looked at it. A look again that would
+    /// only re-read the same unchanged file is refused before any call. Nil for screens from before.
+    public var inspectedPrint: String?
 
     public init(id: UUID = UUID(), imagePath: String, screen: String? = nil, snags: [Snag] = [], state: State = .waiting,
-                web: WebOrigin? = nil, simulator: String? = nil) {
+                web: WebOrigin? = nil, simulator: String? = nil, held: Bool = false, inspectedPrint: String? = nil) {
         self.id = id; self.imagePath = imagePath; self.screen = screen; self.snags = snags; self.state = state; self.web = web
-        self.simulator = simulator
+        self.simulator = simulator; self.held = held; self.inspectedPrint = inspectedPrint
     }
 
-    enum CodingKeys: String, CodingKey { case id, imagePath, screen, snags, state, web, simulator }
+    enum CodingKeys: String, CodingKey { case id, imagePath, screen, snags, state, web, simulator, held, inspectedPrint }
+
+    /// Waiting its turn and not held back: the next free place takes it.
+    public var isQueued: Bool { state == .waiting && !held }
+    /// Held back by the owner and not started.
+    public var isHeld: Bool { state == .waiting && held }
 
     /// Where this screen can be captured again from: what was kept, or what its label gives away.
     public var webOrigin: WebOrigin? { simulator == nil ? (web ?? WebOrigin(label: label)) : nil }
@@ -118,12 +188,19 @@ public struct Room: Codable, Identifiable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         imagePath = try c.decode(String.self, forKey: .imagePath)
-        id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
-        screen = (try? c.decodeIfPresent(String.self, forKey: .screen)) ?? nil
-        snags = ((try? c.decode([Lossy<Snag>].self, forKey: .snags)) ?? []).compactMap(\.value)
-        state = (try? c.decode(State.self, forKey: .state)) ?? .waiting
-        web = (try? c.decodeIfPresent(WebOrigin.self, forKey: .web)) ?? nil
-        simulator = (try? c.decodeIfPresent(String.self, forKey: .simulator)) ?? nil
+        id = c.lenient(UUID.self, .id, or: UUID(), decoder)
+        screen = c.lenientOptional(String.self, .screen, decoder)
+        snags = c.lenientList(Snag.self, .snags, decoder)
+        state = c.lenient(State.self, .state, or: .waiting, decoder)
+        web = c.lenientOptional(WebOrigin.self, .web, decoder)
+        simulator = c.lenientOptional(String.self, .simulator, decoder)
+        held = c.lenient(Bool.self, .held, or: false, decoder)
+        inspectedPrint = c.lenientOptional(String.self, .inspectedPrint, decoder)
+    }
+
+    /// Closed snags lose what was said to an agent about them.
+    public mutating func tidyNotes() {
+        for index in snags.indices { snags[index].tidyNotes() }
     }
 
     public var label: String {
@@ -131,6 +208,17 @@ public struct Room: Codable, Identifiable, Equatable, Sendable {
     }
 
     public var openSnags: [Snag] { snags.filter { $0.status == .open } }
+    /// The open snags he can check on a look again: not the ones the owner wrote in.
+    public var checkableSnags: [Snag] { snags.filter(\.isCheckable) }
+    /// A snag's number on its screen: where it is among all the screen's snags, from 1, closed ones
+    /// included, so its number never changes as others are ruled on. The app, the copied list and the
+    /// report all go by this. Nil when it isn't on this screen.
+    public func number(of snag: Snag.ID) -> Int? {
+        snags.firstIndex { $0.id == snag }.map { $0 + 1 }
+    }
+
+    /// The snags the owner wrote in, open or closed. A fresh inspection keeps them.
+    public var ownerSnags: [Snag] { snags.filter(\.raisedByOwner) }
 
     public var hasFailed: Bool {
         if case .failed = state { return true }
@@ -141,26 +229,53 @@ public struct Room: Codable, Identifiable, Equatable, Sendable {
 public struct WalkRound: Codable, Equatable, Sendable {
     public var startedAt: Date
     public var rooms: [Room]
-    /// When the owner signed it off. Kept between launches; only counts while `canSignOff` still holds.
-    public var signedOffAt: Date?
+    /// The owner's sign-off: when, and what the list held then. Kept between launches; only counts
+    /// while `canSignOff` still holds, and dropped by anything that leaves something open again.
+    public var signOff: SignOff?
 
-    public init(startedAt: Date = Date(), rooms: [Room] = [], signedOffAt: Date? = nil) {
-        self.startedAt = startedAt; self.rooms = rooms; self.signedOffAt = signedOffAt
+    public init(startedAt: Date = Date(), rooms: [Room] = [], signOff: SignOff? = nil) {
+        self.startedAt = startedAt; self.rooms = rooms; self.signOff = signOff
     }
 
-    enum CodingKeys: String, CodingKey { case startedAt, rooms, signedOffAt }
+    /// Signed off at `signedOffAt` (nil: not signed off), counted from these screens as they are.
+    public init(startedAt: Date = Date(), rooms: [Room] = [], signedOffAt: Date?) {
+        self.init(startedAt: startedAt, rooms: rooms)
+        self.signedOffAt = signedOffAt
+    }
 
-    /// Forgiving: a room that can't be read is left out rather than losing the whole walk-round.
+    /// When the owner signed it off. Setting a date records the counts as the screens are now.
+    public var signedOffAt: Date? {
+        get { signOff?.at }
+        set { signOff = newValue.map { SignOff(at: $0, counting: self) } }
+    }
+
+    enum CodingKeys: String, CodingKey { case startedAt, rooms, signedOffAt, signOff }
+
+    /// Forgiving: a room that can't be read is left out rather than losing the whole walk-round. A
+    /// file from before sign-offs were records has only the date: its counts are unknown.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        startedAt = (try? c.decode(Date.self, forKey: .startedAt)) ?? Date()
-        rooms = ((try? c.decode([Lossy<Room>].self, forKey: .rooms)) ?? []).compactMap(\.value)
-        signedOffAt = (try? c.decodeIfPresent(Date.self, forKey: .signedOffAt)) ?? nil
+        startedAt = c.lenient(Date.self, .startedAt, or: Date(), decoder)
+        rooms = c.lenientList(Room.self, .rooms, decoder)
+        signOff = c.lenientOptional(SignOff.self, .signOff, decoder)
+            ?? c.lenientOptional(Date.self, .signedOffAt, decoder).map { SignOff(at: $0) }
+    }
+
+    /// The date is written on its own as well, so an older Snag still reads the sign-off.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(startedAt, forKey: .startedAt)
+        try c.encode(rooms, forKey: .rooms)
+        try c.encodeIfPresent(signOff?.at, forKey: .signedOffAt)
+        try c.encodeIfPresent(signOff, forKey: .signOff)
     }
 
     public var openCount: Int { rooms.reduce(0) { $0 + $1.openSnags.count } }
     public var inspectedCount: Int { rooms.filter { $0.state == .done }.count }
-    public var isInspecting: Bool { rooms.contains { $0.state == .inspecting || $0.state == .waiting } }
+    /// Something is being looked at or is queued to be. Screens the owner has held back don't count.
+    public var isInspecting: Bool { rooms.contains { $0.state == .inspecting || $0.isQueued } }
+    /// Screens the owner has held back (Stop inspecting, or "Not now" on the cost).
+    public var heldCount: Int { rooms.filter(\.isHeld).count }
     public var failedCount: Int { rooms.filter(\.hasFailed).count }
 
     /// Every room looked at and nothing left open.
@@ -169,14 +284,80 @@ public struct WalkRound: Codable, Equatable, Sendable {
     }
 
     /// Signed off, and nothing has been added, reopened or re-inspected since.
-    public var isSignedOff: Bool { signedOffAt != nil && canSignOff }
+    public var isSignedOff: Bool { signOff != nil && canSignOff }
+
+    /// The sign-off, while it still stands.
+    public var standingSignOff: SignOff? { isSignedOff ? signOff : nil }
 }
 
 /// Decodes an element if it can, and stands in for it as nil if it can't, so one bad entry in a list
-/// doesn't sink the rest.
+/// doesn't sink the rest. One left out is noted in the decoder's `LoadReport`, if it has one.
 struct Lossy<Value: Decodable>: Decodable {
     var value: Value?
-    init(from decoder: Decoder) throws { value = try? Value(from: decoder) }
+    init(from decoder: Decoder) throws {
+        do {
+            value = try Value(from: decoder)
+        } catch {
+            value = nil
+            decoder.noteLoss("an entry couldn't be read")
+        }
+    }
+}
+
+/// What a forgiving decode had to leave out or stand in for. A file that lost anything is kept aside
+/// before it is saved over, so what couldn't be read this time isn't gone for good. Put one in the
+/// decoder's `userInfo` under `LoadReport.key`.
+public final class LoadReport: @unchecked Sendable {
+    public static let key = CodingUserInfoKey(rawValue: "snag.loadReport")!
+    private let lock = NSLock()
+    private var _notes: [String] = []
+
+    public init() {}
+
+    /// Where each loss was, and what it was.
+    public var notes: [String] { lock.withLock { _notes } }
+    public var lostAnything: Bool { lock.withLock { !_notes.isEmpty } }
+
+    func note(_ what: String) { lock.withLock { _notes.append(what) } }
+
+    /// A decoder that notes into this report.
+    public func decoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.userInfo[LoadReport.key] = self
+        return decoder
+    }
+}
+
+extension Decoder {
+    func noteLoss(_ what: String) {
+        guard let report = userInfo[LoadReport.key] as? LoadReport else { return }
+        let path = codingPath.map { $0.intValue.map(String.init) ?? $0.stringValue }.joined(separator: ".")
+        report.note(path.isEmpty ? what : "\(path): \(what)")
+    }
+}
+
+extension KeyedDecodingContainer {
+    /// The value at `key`, or `fallback` when it is absent or null (a file from an older Snag). A value
+    /// that is there but can't be read also gives `fallback`, and is noted as lost.
+    func lenient<T: Decodable>(_ type: T.Type, _ key: Key, or fallback: @autoclosure () -> T, _ decoder: Decoder) -> T {
+        guard contains(key), (try? decodeNil(forKey: key)) != true else { return fallback() }
+        do {
+            return try decode(T.self, forKey: key)
+        } catch {
+            decoder.noteLoss("\(key.stringValue) couldn't be read")
+            return fallback()
+        }
+    }
+
+    func lenientOptional<T: Decodable>(_ type: T.Type, _ key: Key, _ decoder: Decoder) -> T? {
+        lenient(T?.self, key, or: nil, decoder)
+    }
+
+    /// A list where each entry is read on its own: one that can't be read is left out and noted, and
+    /// a list that isn't a list at all gives none and is noted.
+    func lenientList<T: Decodable>(_ type: T.Type, _ key: Key, _ decoder: Decoder) -> [T] {
+        lenient([Lossy<T>].self, key, or: [], decoder).compactMap(\.value)
+    }
 }
 
 public enum ImageFiles {
@@ -358,5 +539,132 @@ public extension WalkRound {
         let kept = cap.map { Array(fresh.prefix($0)) } ?? fresh
         return AddPlan(paths: kept, duplicates: duplicates, overLimit: fresh.count - kept.count,
                        notImages: intake.notImages, stoppedEarly: intake.stoppedEarly, limit: cap)
+    }
+}
+
+/// A fingerprint of a picture file's exact bytes, small enough to keep on its screen. Unlike the
+/// change detector's `Fingerprint`, which is a 32 by 32 grey thumbnail made to ignore small changes,
+/// this changes with any change to the file, so a two-pixel fix is never taken for "the same".
+public enum FilePrint {
+    /// "sha256:…" for the file as it is now. Nil if it can't be read.
+    public static func of(_ path: String) -> String? {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) else { return nil }
+        return "sha256:" + SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+/// Why a look again would be a paid call that can't tell anybody anything.
+public enum LookAgain {
+    public static let unchanged = "This picture hasn't changed since he looked. Save a new screenshot over it, or add the new one."
+    public static let notShowing = "Put this screen back up in the watched window, then click him."
+    /// The same, as he says them himself in his speech bubble.
+    public static let unchangedSaid = "This picture hasn't changed since I looked. Save a new screenshot over it, or add the new one."
+    public static let notShowingSaid = "Put this screen back up in the watched window, then click me."
+
+    /// A refusal in his own voice, for his speech bubble. Anything else is given as it is.
+    public static func said(_ refusal: String) -> String {
+        switch refusal {
+        case unchanged: return unchangedSaid
+        case notShowing: return notShowingSaid
+        default: return refusal
+        }
+    }
+
+    /// The refusal for re-reading `room`'s own file, or nil when it is worth a call: the file has
+    /// changed since he looked, or there is no fingerprint to go by (a screen from before they were
+    /// kept). `currentPrint` is `FilePrint.of(room.imagePath)` now. `watched`: the screen came from the
+    /// watched window but isn't the one showing, so the way to a new picture is to put it back up.
+    public static func refusal(for room: Room, currentPrint: String?, watched: Bool) -> String? {
+        guard let kept = room.inspectedPrint, let now = currentPrint, kept == now else { return nil }
+        return watched ? notShowing : unchanged
+    }
+}
+
+/// How many more screenshots a capture may take. Nil limit: as many as it finds.
+public struct CaptureBudget: Equatable, Sendable {
+    public let limit: Int?
+    public private(set) var taken = 0
+
+    public init(limit: Int?) { self.limit = limit.map { max($0, 0) } }
+
+    /// How many more may be taken. Nil when there is no limit.
+    public var left: Int? { limit.map { max($0 - taken, 0) } }
+    /// True once the limit is reached: the capture stops.
+    public var isSpent: Bool { left == 0 }
+
+    /// The first of these that still fit.
+    public func fitting<T>(_ wanted: [T]) -> [T] {
+        guard let left else { return wanted }
+        return Array(wanted.prefix(left))
+    }
+
+    public mutating func took(_ count: Int = 1) { taken += max(count, 0) }
+}
+
+public extension ImageFiles {
+    /// Write a picture as a PNG. Safe off the main thread.
+    static func writePNG(_ image: CGImage, to file: URL) throws {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let partial = file.deletingLastPathComponent().appendingPathComponent(".\(file.lastPathComponent).\(UUID().uuidString).partial")
+        guard let output = CGImageDestinationCreateWithURL(partial as CFURL, "public.png" as CFString, 1, nil) else {
+            throw Problem.unconvertible(file.lastPathComponent)
+        }
+        CGImageDestinationAddImage(output, image, nil)
+        guard CGImageDestinationFinalize(output) else {
+            try? FileManager.default.removeItem(at: partial)
+            throw Problem.unconvertible(file.lastPathComponent)
+        }
+        if FileManager.default.fileExists(atPath: file.path) { try? FileManager.default.removeItem(at: file) }
+        try FileManager.default.moveItem(at: partial, to: file)
+    }
+}
+
+// MARK: Moving about with the keyboard
+
+public extension WalkRound {
+    /// The open snag after (or before) `current` on its screen, carrying on to the next (or previous)
+    /// screen that has any, round to the start again. With nothing selected, the first (or last) open
+    /// snag from `room` on, or from the top. Nil when nothing is open anywhere.
+    func neighbourSnag(of current: (room: Room.ID, snag: Snag.ID?)?, forward: Bool) -> (room: Room.ID, snag: Snag.ID)? {
+        let flat: [(room: Room.ID, snag: Snag.ID)] = rooms.flatMap { room in room.openSnags.map { (room.id, $0.id) } }
+        guard !flat.isEmpty else { return nil }
+        guard let current else { return forward ? flat.first : flat.last }
+        if let snag = current.snag, let at = flat.firstIndex(where: { $0.room == current.room && $0.snag == snag }) {
+            let next = (at + (forward ? 1 : -1) + flat.count) % flat.count
+            return flat[next]
+        }
+        // No snag of this screen's selected (or it's closed now): start from this screen.
+        guard let roomIndex = rooms.firstIndex(where: { $0.id == current.room }) else { return forward ? flat.first : flat.last }
+        let order = forward
+            ? Array(rooms[roomIndex...]) + Array(rooms[..<roomIndex])
+            : Array(rooms[...roomIndex].reversed()) + Array(rooms[(roomIndex + 1)...].reversed())
+        for room in order {
+            let open = room.openSnags
+            if let pick = forward ? open.first : open.last { return (room.id, pick.id) }
+        }
+        return nil
+    }
+
+    /// The screen after (or before) `current`, round to the start again. The first (or last) with none.
+    func neighbourRoom(of current: Room.ID?, forward: Bool) -> Room.ID? {
+        guard !rooms.isEmpty else { return nil }
+        guard let current, let at = rooms.firstIndex(where: { $0.id == current }) else {
+            return forward ? rooms.first?.id : rooms.last?.id
+        }
+        return rooms[(at + (forward ? 1 : -1) + rooms.count) % rooms.count].id
+    }
+}
+
+public extension Room {
+    /// After a look again: an agent's "fixed" on a snag he still sees no longer stands. It goes back
+    /// on the agent's list, marked with when he saw it. Returns how many.
+    mutating func disproveClaims(among asked: [Snag.ID], at date: Date = Date()) -> Int {
+        var withdrawn = 0
+        for index in snags.indices where asked.contains(snags[index].id) && snags[index].isClaimed {
+            snags[index].claim = nil
+            snags[index].stillThere = date
+            withdrawn += 1
+        }
+        return withdrawn
     }
 }

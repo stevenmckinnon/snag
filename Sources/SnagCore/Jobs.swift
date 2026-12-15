@@ -31,14 +31,14 @@ public struct Job: Codable, Equatable, Identifiable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
-        name = (try? c.decode(String.self, forKey: .name)) ?? ""
-        source = (try? c.decodeIfPresent(String.self, forKey: .source)) ?? nil
-        projectFolder = (try? c.decodeIfPresent(String.self, forKey: .projectFolder)) ?? nil
-        localAddress = (try? c.decodeIfPresent(String.self, forKey: .localAddress)) ?? nil
-        agentScreens = (try? c.decodeIfPresent(Int.self, forKey: .agentScreens)) ?? 0
-        houseRules = (try? c.decodeIfPresent(String.self, forKey: .houseRules)) ?? nil
-        round = (try? c.decode(WalkRound.self, forKey: .round)) ?? WalkRound()
+        id = c.lenient(UUID.self, .id, or: UUID(), decoder)
+        name = c.lenient(String.self, .name, or: "", decoder)
+        source = c.lenientOptional(String.self, .source, decoder)
+        projectFolder = c.lenientOptional(String.self, .projectFolder, decoder)
+        localAddress = c.lenientOptional(String.self, .localAddress, decoder)
+        agentScreens = c.lenient(Int.self, .agentScreens, or: 0, decoder)
+        houseRules = c.lenientOptional(String.self, .houseRules, decoder)
+        round = c.lenient(WalkRound.self, .round, or: WalkRound(), decoder)
     }
 
     public static let unnamed = "New job"
@@ -66,14 +66,57 @@ public struct JobBook: Codable, Equatable, Sendable {
         mend()
     }
 
-    enum CodingKeys: String, CodingKey { case jobs, openID }
+    /// The shape of the saved file. Raise it when a change means an older Snag would read a newer file
+    /// wrongly: an older copy never saves over a file with a higher number. A file with none is 0.
+    public static let schemaVersion = 1
 
-    /// Forgiving: a job that can't be read is left out rather than losing the others.
+    enum CodingKeys: String, CodingKey { case version, jobs, openID }
+
+    /// Forgiving: a job that can't be read is left out rather than losing the others (and noted in
+    /// the decoder's `LoadReport`, so the file is kept aside before it is saved over).
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        jobs = ((try? c.decode([Lossy<Job>].self, forKey: .jobs)) ?? []).compactMap(\.value)
-        openID = (try? c.decode(UUID.self, forKey: .openID)) ?? UUID()
+        jobs = c.lenientList(Job.self, .jobs, decoder)
+        openID = c.lenient(UUID.self, .openID, or: UUID(), decoder)
+        // Two jobs with one id: only the first is kept.
+        if Set(jobs.map(\.id)).count != jobs.count { decoder.noteLoss("two jobs had the same id") }
         mend()
+        if Self.giveRepeatedIDsNewOnes(&jobs) { decoder.noteLoss("two screens or snags had the same id") }
+    }
+
+    /// A damaged file can give two screens, or two snags, one id: everything after the first gets a
+    /// new one, so ids name one thing each (rulings, undo and an agent's ids go by them). True if any did.
+    static func giveRepeatedIDsNewOnes(_ jobs: inout [Job]) -> Bool {
+        var screens = Set<Room.ID>(), snags = Set<Snag.ID>()
+        var changed = false
+        for j in jobs.indices {
+            for r in jobs[j].round.rooms.indices {
+                if !screens.insert(jobs[j].round.rooms[r].id).inserted {
+                    jobs[j].round.rooms[r].id = UUID()
+                    screens.insert(jobs[j].round.rooms[r].id)
+                    changed = true
+                }
+                for s in jobs[j].round.rooms[r].snags.indices where !snags.insert(jobs[j].round.rooms[r].snags[s].id).inserted {
+                    jobs[j].round.rooms[r].snags[s].id = UUID()
+                    snags.insert(jobs[j].round.rooms[r].snags[s].id)
+                    changed = true
+                }
+            }
+        }
+        return changed
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(Self.schemaVersion, forKey: .version)
+        try c.encode(jobs, forKey: .jobs)
+        try c.encode(openID, forKey: .openID)
+    }
+
+    /// The schema version a saved file says it has: 0 for one from before there was one.
+    public static func version(of data: Data) -> Int {
+        struct Header: Decodable { var version: Int? }
+        return (try? JSONDecoder().decode(Header.self, from: data))?.version ?? 0
     }
 
     /// Always at least one job, no two with the same id, and the open one is one of them.
@@ -224,11 +267,25 @@ public struct JobBook: Codable, Equatable, Sendable {
     }
 
     /// Put new screens on a job, taking the place of earlier captures of the same page.
+    /// Snags the owner wrote in on a screen being replaced go across to the new capture of the same
+    /// place (the same size, look and place down the page; else the same size; else the first), in
+    /// whatever state they are, so a fresh capture never loses the owner's own work.
     public mutating func add(_ rooms: [Room], to id: Job.ID, replacing old: Set<Room.ID> = []) {
         guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
+        var rooms = rooms
+        if !rooms.isEmpty {
+            for gone in jobs[index].round.rooms where old.contains(gone.id) && !gone.ownerSnags.isEmpty {
+                let origin = gone.webOrigin
+                let target = rooms.firstIndex { $0.webOrigin.map { $0.size == origin?.size && $0.look == origin?.look && $0.slice == origin?.slice } ?? false }
+                    ?? rooms.firstIndex { $0.webOrigin?.size == origin?.size && origin != nil }
+                    ?? 0
+                let have = Set(rooms[target].snags.map(\.id))
+                rooms[target].snags += gone.ownerSnags.filter { !have.contains($0.id) }
+            }
+        }
         jobs[index].round.rooms.removeAll { old.contains($0.id) }
         jobs[index].round.rooms += rooms
-        if !rooms.isEmpty { jobs[index].round.signedOffAt = nil }
+        if !rooms.isEmpty { jobs[index].round.signOff = nil }
     }
 
     public mutating func noteAgentScreens(_ count: Int, for id: Job.ID) {
@@ -284,7 +341,7 @@ public struct JobBook: Codable, Equatable, Sendable {
     /// The next screen nobody has started on, marked as being looked at. The open job's go first.
     public mutating func claimNextWaiting() -> (id: Room.ID, path: String, job: String, jobID: Job.ID)? {
         for j in [openIndex] + jobs.indices.filter({ $0 != openIndex }) {
-            if let r = jobs[j].round.rooms.firstIndex(where: { $0.state == .waiting }) {
+            if let r = jobs[j].round.rooms.firstIndex(where: \.isQueued) {
                 jobs[j].round.rooms[r].state = .inspecting
                 return (jobs[j].round.rooms[r].id, jobs[j].round.rooms[r].imagePath, jobs[j].name, jobs[j].id)
             }
@@ -292,12 +349,146 @@ public struct JobBook: Codable, Equatable, Sendable {
         return nil
     }
 
-    public var hasWaiting: Bool { jobs.contains { $0.round.rooms.contains { $0.state == .waiting } } }
+    /// A screen is queued, on any job: waiting and not held back by the owner.
+    public var hasWaiting: Bool { jobs.contains { $0.round.rooms.contains(where: \.isQueued) } }
 
-    /// Every screen still waiting, on any job, gets this message instead of a doomed call.
+    /// Every screen still queued, on any job, gets this message instead of a doomed call. Screens the
+    /// owner held back stay held: no call was coming for them.
     public mutating func failWaiting(_ message: String) {
         for j in jobs.indices {
-            for r in jobs[j].round.rooms.indices where jobs[j].round.rooms[r].state == .waiting {
+            for r in jobs[j].round.rooms.indices where jobs[j].round.rooms[r].isQueued {
+                jobs[j].round.rooms[r].state = .failed(message)
+            }
+        }
+    }
+
+    // MARK: Holding screens back
+
+    /// Hold back every queued screen on this job (every job, for nil). Returns how many.
+    @discardableResult
+    public mutating func hold(job id: Job.ID?) -> Int {
+        var held = 0
+        for j in jobs.indices where id == nil || jobs[j].id == id {
+            for r in jobs[j].round.rooms.indices where jobs[j].round.rooms[r].isQueued {
+                jobs[j].round.rooms[r].held = true
+                held += 1
+            }
+        }
+        return held
+    }
+
+    /// Put back in the queue every screen held back on this job (every job, for nil). Returns how many.
+    @discardableResult
+    public mutating func release(job id: Job.ID?) -> Int {
+        var released = 0
+        for j in jobs.indices where id == nil || jobs[j].id == id {
+            for r in jobs[j].round.rooms.indices where jobs[j].round.rooms[r].held {
+                jobs[j].round.rooms[r].held = false
+                if jobs[j].round.rooms[r].state == .waiting { released += 1 }
+            }
+        }
+        return released
+    }
+
+    /// Stopped mid-call: these screens go back to waiting, held, so nothing starts them again
+    /// until the owner carries on.
+    public mutating func holdInspecting(_ ids: Set<Room.ID>) {
+        for j in jobs.indices {
+            for r in jobs[j].round.rooms.indices where ids.contains(jobs[j].round.rooms[r].id) && jobs[j].round.rooms[r].state == .inspecting {
+                jobs[j].round.rooms[r].state = .waiting
+                jobs[j].round.rooms[r].held = true
+            }
+        }
+    }
+
+    /// Screens held back, across every job.
+    public var heldCount: Int { jobs.reduce(0) { $0 + $1.round.heldCount } }
+
+    // MARK: Waiting on the owner
+
+    /// Snags across every job waiting on the owner's word: reported fixed, or queried, by an agent.
+    public var waitingOnOwner: Int {
+        jobs.reduce(0) { total, job in total + job.round.rooms.reduce(0) { $0 + $1.snags.filter { $0.isClaimed || $0.isQueried }.count } }
+    }
+
+    // MARK: Putting things back
+
+    /// Put these snags back as they were, each in its own place by id, wherever its screen is now.
+    /// Returns how many were found.
+    @discardableResult
+    public mutating func put(_ snaps: [SnagSnapshot]) -> Int {
+        var found = 0
+        for snap in snaps {
+            updateRoom(snap.room) { room in
+                if let s = room.snags.firstIndex(where: { $0.id == snap.snag.id }) {
+                    room.snags[s] = snap.snag
+                    found += 1
+                }
+            }
+        }
+        return found
+    }
+
+    public mutating func setSignedOff(_ date: Date?, for id: Job.ID) {
+        guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
+        jobs[index].round.signedOffAt = date
+    }
+
+    /// Change one job's walk-round, whichever job is open. False when there's no such job.
+    @discardableResult
+    public mutating func updateRound(of id: Job.ID, _ change: (inout WalkRound) -> Void) -> Bool {
+        guard let index = jobs.firstIndex(where: { $0.id == id }) else { return false }
+        change(&jobs[index].round)
+        return true
+    }
+
+    /// Put a removed screen back on its job at the place it had (or the end, if the list is shorter
+    /// now). False if the job has gone or the screen is there already. A screen that was mid-call
+    /// comes back waiting and held, since that call was stopped: an undo doesn't start a paid call
+    /// by itself. Carry On starts it.
+    @discardableResult
+    public mutating func restore(_ room: Room, at index: Int, in id: Job.ID) -> Bool {
+        guard let j = jobs.firstIndex(where: { $0.id == id }), self.room(room.id) == nil else { return false }
+        var back = room
+        if back.state == .inspecting {
+            back.state = .waiting
+            back.held = true
+        }
+        let place = min(max(index, 0), jobs[j].round.rooms.count)
+        jobs[j].round.rooms.insert(back, at: place)
+        return true
+    }
+
+    /// Take a screen off whichever job it is on. Returns it, its place and its job.
+    @discardableResult
+    public mutating func removeRoom(_ id: Room.ID) -> (room: Room, index: Int, job: Job.ID)? {
+        for j in jobs.indices {
+            if let r = jobs[j].round.rooms.firstIndex(where: { $0.id == id }) {
+                let room = jobs[j].round.rooms.remove(at: r)
+                return (room, r, jobs[j].id)
+            }
+        }
+        return nil
+    }
+
+    // MARK: Naming
+
+    /// Give an unnamed job a name from the screenshots arriving on it: their folder's name, tidied, or
+    /// failing that the first file's name. Returns the name given, or nil if the job has one already.
+    @discardableResult
+    public mutating func nameFromScreenshots(_ paths: [String], for id: Job.ID) -> String? {
+        guard let index = jobs.firstIndex(where: { $0.id == id }), jobs[index].name.isEmpty,
+              let first = paths.first, let wanted = JobSource.name(fromScreenshot: first) else { return nil }
+        jobs[index].name = uniqueName(wanted, besides: id)
+        return jobs[index].name
+    }
+
+    /// Snag is closing: screens being looked at, and those queued, would read to an agent as "still
+    /// being inspected" for as long as it stays closed. They are marked as not got to instead. Screens
+    /// the owner held back stay held.
+    public mutating func interruptUnfinished(_ message: String = WalkRoundStore.interrupted) {
+        for j in jobs.indices {
+            for r in jobs[j].round.rooms.indices where jobs[j].round.rooms[r].state == .inspecting || jobs[j].round.rooms[r].isQueued {
                 jobs[j].round.rooms[r].state = .failed(message)
             }
         }
@@ -353,6 +544,30 @@ public enum JobSource {
         return text.count > 40 ? String(text.prefix(40)).trimmingCharacters(in: .whitespaces) : text
     }
 
+    /// Folders whose name says nothing about whose screens they are.
+    static let generalFolders: Set<String> = [
+        "desktop", "downloads", "documents", "pictures", "screenshots", "screen shots", "images", "tmp", "temp",
+        "captures", "private", "var", "users", "volumes", "shared", "public", "untitled folder", "new folder",
+    ]
+
+    /// A job's name from a screenshot's path: its folder's name, tidied ("bin-man_screens" gives "bin
+    /// man screens"), or, for a folder whose name says nothing (Desktop, Downloads), the file's own
+    /// name without its extension. Nil when neither gives anything.
+    public static func name(fromScreenshot path: String) -> String? {
+        let file = URL(fileURLWithPath: path)
+        let folder = tidy(name: file.deletingLastPathComponent().lastPathComponent)
+        if !folder.isEmpty, !generalFolders.contains(folder.lowercased()) { return folder }
+        let own = tidy(name: file.deletingPathExtension().lastPathComponent)
+        return own.isEmpty ? nil : own
+    }
+
+    /// Dashes and underscores as spaces, runs of space as one, at most 40 characters.
+    static func tidy(name: String) -> String {
+        let spaced = name.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ")
+        let words = spaced.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return words.count > 40 ? String(words.prefix(40)).trimmingCharacters(in: .whitespaces) : words
+    }
+
     /// The app a watched screen's picture came from, read from the name Snag gave it ("Bin Man – 3.png",
     /// inside Snag's captures folder). Nil for anything else.
     public static func app(fromCapture path: String, capturesFolder: URL = AppFolders.captures) -> String? {
@@ -381,7 +596,7 @@ public extension JobBook {
         }
         let jobs = order.map { key -> Job in
             // A sign-off was for the whole list; it carries over only if this is all of it.
-            let part = WalkRound(startedAt: round.startedAt, rooms: groups[key] ?? [], signedOffAt: order.count == 1 ? round.signedOffAt : nil)
+            let part = WalkRound(startedAt: round.startedAt, rooms: groups[key] ?? [], signOff: order.count == 1 ? round.signOff : nil)
             if key.isEmpty { return Job(name: JobBook.earlierName, round: part) }
             // A browser's or the Simulator's screens: named after it for now, but new ones aren't sent here unasked.
             return Job(name: key, source: JobSource.needsAsking(app: key) ? nil : JobSource.app(key), round: part)
@@ -403,38 +618,72 @@ public struct JobStore: Sendable {
     }
 
     public func save(_ book: JobBook) {
-        guard let data = try? JSONEncoder().encode(book) else { return }
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: file, options: .atomic)
+        try? write(book)
+    }
+
+    /// The same, saying why if it couldn't be written.
+    public func write(_ book: JobBook) throws {
+        let data = try JSONEncoder().encode(book)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: file, options: .atomic)
+    }
+
+    /// Why the jobs mustn't be saved this time. The file stays exactly as it is.
+    public enum ReadOnly: Equatable, Sendable {
+        /// A newer Snag wrote it, in a shape this one doesn't know (its schema version).
+        case newer(Int)
+        /// It is there but couldn't be read, or couldn't be set aside before saving over it.
+        case cantKeepAside
     }
 
     public struct Restored: Equatable, Sendable {
         public var book = JobBook()
-        /// Screenshots that had gone, so their screens were left out.
+        /// Screenshots that aren't there just now (deleted, or on a drive that isn't connected).
+        /// Their screens and snags are kept; the owner removes them if they want.
         public var missing: [String] = []
-        /// A saved file couldn't be read. It's been moved here, out of the way, rather than overwritten.
+        /// A copy of the saved file, kept before anything is saved over it: the whole file moved here
+        /// when it couldn't be read at all, or copied here when parts of it couldn't be.
         public var keptAside: URL?
+        /// Some of the file couldn't be read and was left out. The whole of it is at `keptAside`.
+        public var partlyRead = false
+        /// Set when nothing may be saved over the file this session.
+        public var readOnly: ReadOnly?
         /// The jobs were sorted out of an earlier Snag's single walk-round just now.
         public var sortedFromOneList = false
     }
 
-    /// The saved jobs, minus screenshots that have since gone; a screen that was mid-inspection when
-    /// the app closed comes back as not inspected. The first time, an earlier Snag's walk-round is
-    /// sorted into jobs and its file kept beside the new one.
+    /// The saved jobs; a screen that was mid-inspection when the app closed comes back as not
+    /// inspected. Anything that couldn't be read is left out, and the file as it was is copied aside
+    /// first, so the next save loses nothing. A file from a newer Snag is read but marked read-only.
+    /// The first time, an earlier Snag's walk-round is sorted into jobs and its file kept beside the new one.
     public func restore(fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> Restored {
-        guard let data = try? Data(contentsOf: file) else { return restoreLegacy(fileExists: fileExists) }
-        guard var book = try? JSONDecoder().decode(JobBook.self, from: data) else {
-            return Restored(keptAside: WalkRoundStore.moveAside(file))
+        guard FileManager.default.fileExists(atPath: file.path) else { return restoreLegacy(fileExists: fileExists) }
+        // There, but it can't be read just now: never save over it.
+        guard let data = try? Data(contentsOf: file) else { return Restored(readOnly: .cantKeepAside) }
+        let version = JobBook.version(of: data)
+        let report = LoadReport()
+        guard var book = try? report.decoder().decode(JobBook.self, from: data) else {
+            // A newer Snag's file stays where it is, for the newer Snag.
+            if version > JobBook.schemaVersion { return Restored(readOnly: .newer(version)) }
+            guard let aside = KeptAside.move(file) else { return Restored(readOnly: .cantKeepAside) }
+            return Restored(keptAside: aside)
         }
-        var missing: [String] = []
+        var restored = Restored()
+        if version > JobBook.schemaVersion {
+            restored.readOnly = .newer(version)
+        } else if report.lostAnything {
+            restored.partlyRead = true
+            if let copy = KeptAside.copy(file) { restored.keptAside = copy } else { restored.readOnly = .cantKeepAside }
+        }
         for job in book.jobs {
             let tidied = WalkRoundStore.tidy(job.round, fileExists: fileExists)
-            missing += tidied.missing
+            restored.missing += tidied.missing
             var kept = job
             kept.round = tidied.round
             book.replace(kept)
         }
-        return Restored(book: book, missing: missing)
+        restored.book = book
+        return restored
     }
 
     private func restoreLegacy(fileExists: (String) -> Bool) -> Restored {
@@ -442,11 +691,93 @@ public struct JobStore: Sendable {
         guard let round = old.round else { return Restored(missing: old.missing, keptAside: old.keptAside) }
         let book = JobBook(sorting: round, capturesFolder: capturesFolder)
         save(book)
-        // Kept, under a name that says what it is, so the sorting can be checked against it.
-        let aside = legacy.file.deletingLastPathComponent().appendingPathComponent("walk-round before jobs.json")
-        try? FileManager.default.removeItem(at: aside)
+        // Kept, under a name that says what it is, so the sorting can be checked against it. Never
+        // over one kept before.
+        let aside = KeptAside.free(legacy.file.deletingLastPathComponent().appendingPathComponent("walk-round before jobs.json"))
         try? FileManager.default.moveItem(at: legacy.file, to: aside)
         return Restored(book: book, missing: old.missing, sortedFromOneList: book.jobs.count > 1)
+    }
+}
+
+/// Saves the jobs off the main thread. Changes close together go in one write, made `delay` after the
+/// first of them from the latest copy handed over. Writes are made one at a time, in order, and each
+/// is atomic. `flush()` makes any pending write before it returns: on quit, and before telling another
+/// process (the MCP server reads the file) that work is done.
+public final class JobSaver: @unchecked Sendable {
+    public let store: JobStore
+    public let delay: TimeInterval
+    private let queue = DispatchQueue(label: "snag.jobs.save", qos: .utility)
+    private let lock = NSLock()
+    private var pending: JobBook?
+    private var scheduled = false
+    private var _blocked = false
+    private var _writes = 0
+    private var _lastError: String?
+    /// Called on the saving queue after each write: nil when it worked, or why it didn't.
+    public var onWrite: (@Sendable (String?) -> Void)?
+
+    public init(store: JobStore, delay: TimeInterval = 0.5) {
+        self.store = store; self.delay = delay
+    }
+
+    /// True when nothing may be written (the file is a newer Snag's, or couldn't be kept aside).
+    /// Setting it drops anything pending.
+    public var blocked: Bool {
+        get { lock.withLock { _blocked } }
+        set { lock.withLock { _blocked = newValue; if newValue { pending = nil } } }
+    }
+
+    /// How many writes have been made. For tests.
+    public var writes: Int { lock.withLock { _writes } }
+
+    public var hasPending: Bool { lock.withLock { pending != nil } }
+
+    /// Why the last write failed, until one works.
+    public var lastError: String? { lock.withLock { _lastError } }
+
+    /// Save this copy soon. A later call before the write replaces it.
+    public func schedule(_ book: JobBook) {
+        lock.lock()
+        guard !_blocked else { lock.unlock(); return }
+        pending = book
+        let start = !scheduled
+        scheduled = true
+        lock.unlock()
+        guard start else { return }
+        queue.asyncAfter(deadline: .now() + delay) { [self] in writePending() }
+    }
+
+    /// Write what's pending now, and wait for it (and any write already under way) to finish.
+    public func flush() {
+        queue.sync { writePending() }
+    }
+
+    /// The same, without holding up the caller's thread while the file is written.
+    public func flushed() async {
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            queue.async { [self] in
+                writePending()
+                done.resume()
+            }
+        }
+    }
+
+    private func writePending() {
+        lock.lock()
+        let book = pending
+        pending = nil
+        scheduled = false
+        let blocked = _blocked
+        lock.unlock()
+        guard let book, !blocked else { return }
+        var failure: String?
+        do {
+            try store.write(book)
+        } catch {
+            failure = error.localizedDescription
+        }
+        lock.withLock { _writes += 1; _lastError = failure }
+        onWrite?(failure)
     }
 }
 

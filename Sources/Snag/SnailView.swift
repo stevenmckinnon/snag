@@ -39,9 +39,10 @@ struct SnailView: View {
             } else if reduceMotion || drawingToImage {
                 sprite(SnailSprite.frame(mood, tick: SnailSprite.stillTick))
             } else {
-                // Stepped like an old game sprite: eight frames a second.
-                TimelineView(.periodic(from: began, by: 1.0 / Double(SnailSprite.framesPerSecond))) { context in
-                    sprite(SnailSprite.frame(mood, tick: Int(context.date.timeIntervalSince(began) * Double(SnailSprite.framesPerSecond))))
+                // Stepped like an old game sprite, eight steps a second, but drawn again only on the
+                // steps where his frame changes: idle and dozing hold still most of the time.
+                TimelineView(SnailSchedule(began: began, mood: mood)) { context in
+                    sprite(SnailSprite.frame(mood, tick: SnailSchedule.tick(at: context.date, since: began)))
                 }
             }
         }
@@ -63,11 +64,47 @@ struct SnailView: View {
     }
 }
 
+/// The moments his frame changes, and no others.
+struct SnailSchedule: TimelineSchedule {
+    var began: Date
+    var mood: SnailMood
+
+    private static var step: Double { 1.0 / Double(SnailSprite.framesPerSecond) }
+
+    /// A hair past each step, so a date on the step never rounds down to the one before.
+    static func tick(at date: Date, since began: Date) -> Int {
+        max(0, Int(date.timeIntervalSince(began) / step + 0.001))
+    }
+
+    func entries(from startDate: Date, mode: TimelineScheduleMode) -> AnyIterator<Date> {
+        var tick = Self.tick(at: startDate, since: began)
+        var first = true
+        let mood = mood, began = began
+        return AnyIterator {
+            if first { first = false; return startDate }
+            guard let next = SnailSprite.nextChange(mood, after: tick) else { return nil }
+            tick = next
+            return began.addingTimeInterval(Double(next) * Self.step)
+        }
+    }
+}
+
 /// What he says. Dry, brief, on your side.
 enum SnailLines {
-    static let welcome = "Morning. Show me round and I'll tell you what I'd send back."
-    static let sampleStart = "Morning. I've brought a screen of my own. Watch what I do with it."
-    static let sampleDone = "Four snags on mine. Now show me yours: watch a window, or add screens."
+    /// By the clock on this Mac.
+    static func greeting(at date: Date = Date()) -> String {
+        let hour = Calendar.current.component(.hour, from: date)
+        return hour < 12 ? "Morning." : (hour < 18 ? "Afternoon." : "Evening.")
+    }
+
+    static var welcome: String { "\(greeting()) Show me round and I'll tell you what I'd send back." }
+    static var sampleStart: String { "\(greeting()) I've brought a screen of my own. Watch what I do with it." }
+    static var sampleDone: String {
+        let count = SampleScreen.snags.count
+        let words = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"]
+        let number = count < words.count ? words[count] : "\(count)"
+        return "\(number) \(count == 1 ? "snag" : "snags") on mine. Try Fixed and Not a snag, then show me yours."
+    }
     static let signedIn = "Claude Code's signed in. Ready when you are."
     static let claudeFound = "Found Claude Code. Ready when you are."
     static let stillNoClaude = "Still can't find Claude Code. I've looked in the usual folders and asked your shell."
@@ -85,7 +122,7 @@ enum SnailLines {
         switch count {
         case 0: return "Nothing. Either it's good or I need new glasses."
         case 1: return "One snag. Could be worse. Usually is."
-        default: return "\(count) snags across \(rooms) \(rooms == 1 ? "screen" : "screens"). Stickers are on."
+        default: return rooms == 1 ? "\(count) snags, all on one screen. Stickers are on." : "\(count) snags across \(rooms) screens. Stickers are on."
         }
     }
 
@@ -147,5 +184,5 @@ enum SnailLines {
         return "Your agent says \(parts.joined(separator: " and ")). \(ending)"
     }
 
-    static let copied = "Job sheet's on your clipboard. Hand it to whoever's fixing."
+    static let copied = "Snag list's on your clipboard. Hand it to whoever's fixing."
 }

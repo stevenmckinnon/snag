@@ -167,7 +167,7 @@ enum DevWeb {
     @MainActor
     private static func renderHouseRules(to output: String) {
         let paper = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        var job = Job(name: "usedashbar.com")
+        var job = Job(name: "example.com")
         job.projectFolder = "/tmp"
         let some = "The nav bar is see-through on purpose: content scrolls under it.\nFigures inside the product mockup are sample data.\nCards and buttons share one corner radius."
         let many = (1...24).map { "Rule \($0) about how this app is meant to look." }.joined(separator: "\n")
@@ -202,14 +202,14 @@ enum DevWeb {
         let paper = RoundedRectangle(cornerRadius: 10, style: .continuous)
         let states: [(progress: String?, problem: String?, everything: Bool)] = [
             (nil, nil, false),
-            ("Capturing usedashbar.com, pricing, tablet (5 of 9)", nil, false),
-            (nil, WebShot.loadProblem(domain: NSURLErrorDomain, code: NSURLErrorCannotFindHost, host: "usedashbar.con", detail: ""), false),
+            ("Capturing example.com, pricing, tablet (5 of 9)", nil, false),
+            (nil, WebShot.loadProblem(domain: NSURLErrorDomain, code: NSURLErrorCannotFindHost, host: "example.con", detail: ""), false),
             // Every option on: the most screenshots one press can make, and what the limit does to it.
             (nil, nil, true),
         ]
         let view = HStack(spacing: 40) {
             ForEach(Array(states.enumerated()), id: \.offset) { _, state in
-                WebCaptureSheet(address: "usedashbar.com", progress: state.progress, problem: state.problem,
+                WebCaptureSheet(address: "example.com", progress: state.progress, problem: state.problem,
                                 appearance: state.everything ? .both : .dark, wholePage: state.everything, everyPage: state.everything,
                                 onCaptured: { _, _, _ in nil }, dismiss: {})
                     .clipShape(paper)
