@@ -218,6 +218,9 @@ final class WorkshopTests: XCTestCase {
         XCTAssertTrue(prompt.contains("/s/home.png"))
         XCTAssertTrue(prompt.contains("1. Gap: d"))
         XCTAssertTrue(prompt.contains("2. Clip: d"))
+        // A snag raised before the edge rule ("Heading cut off at top") must be able to clear.
+        XCTAssertTrue(prompt.contains("cut by the top or bottom edge of the image"))
+        XCTAssertTrue(prompt.contains("Leave its number out"))
     }
 
     func testTasteFallsBackToTheBuiltInAndSavingItClears() throws {
