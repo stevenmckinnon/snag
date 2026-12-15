@@ -1,9 +1,10 @@
 name: Tests
 
-# `swift test` on a Mac, since SnagCore uses Apple frameworks. Runs on every push and pull request,
-# and by hand from the Actions tab.
+# `swift test` on a Mac, since SnagCore uses Apple frameworks. Runs on pull requests, on pushes to main,
+# and by hand from the Actions tab. (A bare `push:` ran every pull request commit twice.)
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -16,10 +17,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      # The code needs Swift 6.2 or later (`weak let`): use the newest Xcode on the runner.
-      - name: Newest Xcode
+      # The code needs Swift 6.2 or later (`weak let`), and the runner's default Xcode is older. Pinned,
+      # not "the newest", so a beta arriving on the image can't turn the tests red: bump it on purpose.
+      - name: Xcode 26.3
         run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          sudo xcode-select -s /Applications/Xcode_26.3.app
           swift --version
       - name: Test
         env:
