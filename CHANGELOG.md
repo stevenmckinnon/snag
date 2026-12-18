@@ -4,6 +4,9 @@ All notable changes to Snag. Versions follow `VERSION`. Release builds use the v
 
 ## Unreleased
 
+- New: Settings › Agents › Connect an agent has a way in for each place you might work with one: Claude Code, Claude Desktop, Codex, Cursor, VS Code, Gemini CLI, opencode and Zed, as well as the plain block for anything else. Pick one and it shows the command or settings block, copies it, and says where it goes. The README lists them too.
+- For developers: `AgentClient` (SnagCore) holds each client's shape; `--agents-render` draws the section for every client.
+
 ## 0.4.0 (2026-12-15)
 
 - New: add a snag yourself. "Add a snag…" under the screen's name (it was "He missed one…") takes a title, more if you like, how bad, and a click on the screenshot to say where, or the whole screen. It is listed and handed over marked as yours ("Added by you" in the app, "Raised by the owner" in the report and to an agent), a fresh inspection keeps it, and he never re-checks it: you close it.

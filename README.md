@@ -122,8 +122,33 @@ already raised.
 ## Agents
 
 Snag is also an MCP server, so a coding agent can work from it wherever you use one. Connect it once from
-Settings › Agents: one command for Claude Code (every project on this Mac), or a config block for an app
-with its own MCP settings. The server is this app run as `Snag --mcp`. Its tools:
+Settings › Agents: pick where your agent runs and copy what it gives you (it uses the path of the copy of
+Snag you're running). The server is this app run as `Snag --mcp`. With Snag in Applications:
+
+| Where your agent runs | Run once in a terminal, or add to its settings |
+| --- | --- |
+| Claude Code | `claude mcp add --scope user snag -- /Applications/Snag.app/Contents/MacOS/Snag --mcp` |
+| Codex | `codex mcp add snag -- /Applications/Snag.app/Contents/MacOS/Snag --mcp` |
+| Gemini CLI | `gemini mcp add --scope user snag /Applications/Snag.app/Contents/MacOS/Snag --mcp` |
+| opencode | `opencode mcp add snag --global -- /Applications/Snag.app/Contents/MacOS/Snag --mcp` |
+| VS Code (Copilot) | `code --add-mcp '{"name":"snag","type":"stdio","command":"/Applications/Snag.app/Contents/MacOS/Snag","args":["--mcp"]}'` |
+| Claude Desktop | The block below, in the file that Claude › Settings… › Developer › Edit Config opens. Quit Claude and open it again. |
+| Cursor | The block below with `"type": "stdio"` added to `snag`, in `~/.cursor/mcp.json`. |
+| Zed | The block below with `context_servers` in place of `mcpServers`, in the file `zed: open settings file` opens. |
+| Another app | The block below, where it lists its MCP servers. |
+
+```json
+{
+  "mcpServers": {
+    "snag": {
+      "command": "/Applications/Snag.app/Contents/MacOS/Snag",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+Whichever agent does the fixing, the looking is still done by Claude Code on your account. Its tools:
 
 - `list_jobs`: every job, its open snags and its project folder.
 - `get_snags`: one job's open snags, screen by screen, each with an id.
@@ -244,6 +269,7 @@ swift run Snag --render out.png shot.png …     # draw the main window with sam
 swift run Snag --perch-render out.png          # the perch in every state
 swift run Snag --picker-render out.png         # the window picker
 swift run Snag --web-sheet out.png             # the web page sheet
+swift run Snag --agents-render out.png         # Settings › Agents › Connect an agent, for every client
 swift run Snag --icon-render out.png           # the app icon
 ```
 

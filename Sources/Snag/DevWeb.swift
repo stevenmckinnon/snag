@@ -35,6 +35,10 @@ enum DevWeb {
             MainActor.assumeIsolated { renderSheet(to: arguments[flag + 1]) }
             return true
         }
+        if let flag = arguments.firstIndex(of: "--agents-render"), arguments.count > flag + 1 {
+            MainActor.assumeIsolated { renderAgents(to: arguments[flag + 1]) }
+            return true
+        }
         if let flag = arguments.firstIndex(of: "--house-sheet"), arguments.count > flag + 1 {
             MainActor.assumeIsolated { renderHouseRules(to: arguments[flag + 1]) }
             return true
@@ -189,6 +193,56 @@ enum DevWeb {
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
         guard let image = renderer.nsImage, let tiff = image.tiffRepresentation,
+              let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else {
+            say("render failed")
+            exit(1)
+        }
+        try? png.write(to: URL(fileURLWithPath: output))
+    }
+
+    /// Settings › Agents › Connect an agent, once for every client, in a PNG. Drawn in real windows kept off
+    /// screen, because a system form doesn't draw through `ImageRenderer`.
+    @MainActor
+    private static func renderAgents(to output: String) {
+        _ = NSApplication.shared
+        let executable = "/Applications/Snag.app/Contents/MacOS/Snag"
+        let width: CGFloat = 560, height: CGFloat = 400, columns = 3
+        let clients = AgentClient.allCases
+        let rows = (clients.count + columns - 1) / columns
+        let sheet = NSImage(size: NSSize(width: width * CGFloat(columns), height: height * CGFloat(rows)))
+        var windows: [NSWindow] = []
+        let panes: [(NSView, NSRect)] = clients.enumerated().map { index, client in
+            let form = Form {
+                Section("Connect an agent") {
+                    AgentConnect(executable: executable, copied: nil, fixed: client, copy: { _ in })
+                }
+            }
+            .formStyle(.grouped)
+            .frame(width: width, height: height)
+            .preferredColorScheme(.dark)
+            let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: width, height: height),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            window.appearance = NSAppearance(named: .darkAqua)
+            let host = NSHostingView(rootView: form)
+            window.contentView = host
+            window.orderBack(nil)
+            host.layoutSubtreeIfNeeded()
+            windows.append(window)
+            let slot = NSRect(x: width * CGFloat(index % columns), y: height * CGFloat(rows - 1 - index / columns), width: width, height: height)
+            return (host, slot)
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        sheet.lockFocus()
+        NSColor.windowBackgroundColor.setFill()
+        NSRect(origin: .zero, size: sheet.size).fill()
+        for (view, slot) in panes {
+            guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            bitmap.draw(in: slot)
+        }
+        sheet.unlockFocus()
+        windows.forEach { $0.close() }
+        guard let tiff = sheet.tiffRepresentation,
               let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else {
             say("render failed")
             exit(1)
