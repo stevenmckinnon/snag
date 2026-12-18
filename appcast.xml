@@ -3,6 +3,23 @@
     <channel>
         <title>Snag</title>
         <item>
+            <title>0.4.2</title>
+            <pubDate>Fri, 18 Dec 2026 22:08:34 GMT</pubDate>
+            <link>https://github.com/stevenmckinnon/snag/releases/tag/v0.4.2</link>
+            <sparkle:version>0.4.2</sparkle:version>
+            <sparkle:shortVersionString>0.4.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[I've been keeping the wrong photograph.
+
+- **Fixed snags are kept with the picture that shows them.** When I look again and tick a snag off, it's kept so I can be marked against it later. I was filing it with the new picture, the one taken after the fix, where there's nothing left to see. Now it goes in with the picture I raised it on.
+- **One picture per look.** A screen captured again gets its own kept copy, so a decision is never filed against a different capture.
+- **The ones I misfiled stay on file, and out of the marking.** `Snag --rulings` leaves them out and says how many.
+
+Nothing changes in what I raise or how you rule. This only matters when you mark me against your decisions.
+]]></description>
+            <enclosure url="https://github.com/stevenmckinnon/snag/releases/download/v0.4.2/Snag-0.4.2.dmg" length="8281177" type="application/octet-stream" sparkle:edSignature="s6JVJxaCksO+N5gEmbhyegSR5YZ5gL9P3s7sfbotVNffA8YGp7d30APdv1x/qzaFKi14b4Nt07ijRkHNdayfCw=="/>
+        </item>
+        <item>
             <title>0.4.1</title>
             <pubDate>Fri, 18 Dec 2026 21:10:35 GMT</pubDate>
             <link>https://github.com/stevenmckinnon/snag/releases/tag/v0.4.1</link>

@@ -4,6 +4,8 @@ All notable changes to Snag. Versions follow `VERSION`. Release builds use the v
 
 ## Unreleased
 
+## 0.4.2 (2026-12-18)
+
 - Fixed: a snag that a look again ticks off is kept, for marking him against later, with the screenshot he raised it on. Before, it was kept with the new capture, which is the fixed screen and no longer shows the fault. Each capture of a screen now keeps its own copy, so a ruling never borrows a picture from a different capture.
 - Changed: `Snag --rulings` leaves out the rulings kept that way before this fix, and says how many. They stay on file.
 - For developers: `RulingStore.tickedOff`, `Ruling.pictureFromBefore`, `Scorecard.usable`.
