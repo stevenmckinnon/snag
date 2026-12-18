@@ -4,6 +4,8 @@ All notable changes to Snag. Versions follow `VERSION`. Release builds use the v
 
 ## Unreleased
 
+## 0.4.1 (2026-12-18)
+
 - New: Settings › Agents › Connect an agent has a way in for each place you might work with one: Claude Code, Claude Desktop, Codex, Cursor, VS Code, Gemini CLI, opencode and Zed, as well as the plain block for anything else. Pick one and it shows the command or settings block, copies it, and says where it goes. The README lists them too.
 - For developers: `AgentClient` (SnagCore) holds each client's shape; `--agents-render` draws the section for every client.
 

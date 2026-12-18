@@ -3,6 +3,23 @@
     <channel>
         <title>Snag</title>
         <item>
+            <title>0.4.1</title>
+            <pubDate>Fri, 18 Dec 2026 21:10:35 GMT</pubDate>
+            <link>https://github.com/stevenmckinnon/snag/releases/tag/v0.4.1</link>
+            <sparkle:version>0.4.1</sparkle:version>
+            <sparkle:shortVersionString>0.4.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[I've learned where your agent lives.
+
+- **A way in for each of them.** Settings › Agents › Connect an agent now asks where your agent runs: Claude Code, Claude Desktop, Codex, Cursor, VS Code, Gemini CLI, opencode or Zed. Pick one and I give you the line to run or the block to paste, and say where it goes.
+- **Anything else still works.** "Another app" gives the plain block, as before.
+- **Tried, and not yet tried.** I've run the Claude Code, Gemini CLI and opencode ones myself. The rest are copied from each one's own instructions, so tell me if one doesn't take.
+
+Whoever does the fixing, I still do the looking, through Claude Code on your account.
+]]></description>
+            <enclosure url="https://github.com/stevenmckinnon/snag/releases/download/v0.4.1/Snag-0.4.1.dmg" length="8276429" type="application/octet-stream" sparkle:edSignature="p+hzlI8a6vZzJbfrx1fzNGSwjnaPMetbIBkvfScFAuFyeRUO5j4M5vVwYPIWaG/2NmBaA8I1UXIKCfIyhq42BQ=="/>
+        </item>
+        <item>
             <title>0.4.0</title>
             <pubDate>Tue, 15 Dec 2026 20:50:15 GMT</pubDate>
             <link>https://github.com/stevenmckinnon/snag/releases/tag/v0.4.0</link>
