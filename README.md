@@ -102,8 +102,9 @@ your agent, and is where Terminal opens if you hand over that way.
 
 Every decision you make is kept with a copy of its screenshot: **Fixed** (or a look again that sees it
 gone) is a real fault, **Not a snag** is a false one, and a snag you add yourself (**Add a snag…**)
-records a fault he didn't raise. Settings › General shows how many are kept. They are the test for any
-change to his rules or model:
+records a fault he didn't raise. A snag a look again ticks off is kept with the screenshot he raised it
+on, not the new capture of the fixed screen. Settings › General shows how many are kept. They are the
+test for any change to his rules or model:
 
 ```
 Snag --rulings                 # what's kept and what a run would cost (free)

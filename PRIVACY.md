@@ -58,7 +58,7 @@ All of it stays on your Mac, in your user account:
 | A lock file, so two copies of Snag don't write the same jobs (empty) | `~/Library/Application Support/Snag/Snag.lock` |
 | Screens he captured himself (watched windows, web pages, simulators) | `~/Library/Application Support/Snag/captures/` |
 | "Not a snag" rulings | `~/Library/Application Support/Snag/not-snags.json` |
-| Every Fixed, Not a snag and snag you added yourself, each with a copy of its screenshot | `~/Library/Application Support/Snag/rulings/` |
+| Every Fixed, Not a snag and snag you added yourself, each with a copy of the screenshot it was decided on (a screen captured again after a fix is a second copy) | `~/Library/Application Support/Snag/rulings/` |
 | What agents reported and asked for (a report Snag couldn't read is moved to `inbox/unreadable/`) | `~/Library/Application Support/Snag/inbox/` and `requests/` |
 | Empty working folders for Claude calls, the last job sheet, the hand-over script | the same folder (`work/`, `job-sheet.md`, `Hand to Claude Code.command`) |
 | Your "What's a snag" list, once you change it | `~/Library/Application Support/Snag/taste.md` |
