@@ -3,6 +3,23 @@
     <channel>
         <title>Snag</title>
         <item>
+            <title>0.4.3</title>
+            <pubDate>Fri, 18 Dec 2026 23:27:56 GMT</pubDate>
+            <link>https://github.com/stevenmckinnon/snag/releases/tag/v0.4.3</link>
+            <sparkle:version>0.4.3</sparkle:version>
+            <sparkle:shortVersionString>0.4.3</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[I've started saying which rule I mean.
+
+- **Each snag names its rule.** Beside the severity there's now a kind: Spacing, Alignment, Overlap and clipping, and so on. It's the line of your rules the snag comes under, or "Other" when it fits none.
+- **The kinds are your own.** They're the names of the lines in Settings › my rules. Add a line and it becomes a kind. Rules written without names carry on as before, with no kinds.
+- **Kept with your decisions.** Each ruling remembers the kind, and `Snag --rulings` counts them, so you can see which rule you dismiss most. Decisions made before today have no kind.
+
+It's a label, not a new opinion. Marked against your decisions before and after, I raised much the same things.
+]]></description>
+            <enclosure url="https://github.com/stevenmckinnon/snag/releases/download/v0.4.3/Snag-0.4.3.dmg" length="8306283" type="application/octet-stream" sparkle:edSignature="OBsi1AGGEXfeTX/FFDXtWm03nhZf3pD2/KZtP2uGA63YxW3iZ8SHrE46vfxbTHEp3ns8/z+C3Gh4Kpd1mcT0Dg=="/>
+        </item>
+        <item>
             <title>0.4.2</title>
             <pubDate>Fri, 18 Dec 2026 22:08:34 GMT</pubDate>
             <link>https://github.com/stevenmckinnon/snag/releases/tag/v0.4.2</link>
