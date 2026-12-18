@@ -18,9 +18,12 @@ enum DevScorecard {
         }
         @Sendable func say(_ line: String) { FileHandle.standardError.write(Data("\(line)\n".utf8)) }
         let store = RulingStore()
-        let rulings = store.load()
+        let kept = store.load()
+        print("Rulings kept: \(RulingStore.tally(kept)).")
+        // Ones kept with a picture of the fixed screen can't be marked against.
+        let (rulings, leftOut) = Scorecard.usable(kept)
+        if let line = Scorecard.leftOutLine(leftOut) { print(line) }
         let calls = Scorecard.rulingCalls(rulings)
-        print("Rulings kept: \(RulingStore.tally(rulings)).")
         guard !rulings.isEmpty else { return true }
         print("Marking against them takes \(calls.screens) \(calls.screens == 1 ? "inspection" : "inspections") and \(calls.judges) judge \(calls.judges == 1 ? "call" : "calls"): \(WebShot.costEstimate(screens: calls.screens + calls.judges)) at most.")
         guard arguments.contains("--run") else {

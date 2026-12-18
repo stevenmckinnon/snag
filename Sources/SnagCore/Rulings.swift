@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// What the owner decided about one snag, kept with a copy of its screenshot so the inspector can be
@@ -30,6 +31,10 @@ public struct Ruling: Codable, Equatable, Identifiable, Sendable {
     public var verdict: Verdict
     public var by: By
     public var at: Date
+    /// True when a look again ticked it off and it was kept with the picture he raised it on. Rulings a
+    /// look again made before 0.4.2 have none: they were kept with the new capture, the fixed screen,
+    /// which can't show the fault, so they are left out of a run (`Scorecard.usable`).
+    public var pictureFromBefore: Bool? = nil
 
     /// The fault in words, as a judge is given it.
     public var said: String { detail.isEmpty ? title : "\(title): \(detail)" }
@@ -78,15 +83,23 @@ public struct RulingStore: Sendable {
         try encoder.encode(rulings).write(to: file, options: .atomic)
     }
 
-    /// A copy of the room's screenshot, kept under the room's id so every ruling on that screen shares
-    /// it and it outlives the job. Returns its file name.
+    /// A copy of the room's screenshot as it is now, so it outlives the job. Rulings on the same picture
+    /// of a screen share one copy. A screen captured again (a look again, a fresh inspection) is a
+    /// different picture and gets its own, so each ruling keeps the one it was made on. Returns its
+    /// file name.
     private func keepScreenshot(of room: Room) throws -> String {
         let source = URL(fileURLWithPath: room.imagePath)
-        let name = "\(room.id.uuidString).\(source.pathExtension.isEmpty ? "png" : source.pathExtension.lowercased())"
-        let copy = screens.appendingPathComponent(name)
+        let picture = try Data(contentsOf: source)
+        let kind = source.pathExtension.isEmpty ? "png" : source.pathExtension.lowercased()
         try FileManager.default.createDirectory(at: screens, withIntermediateDirectories: true)
+        // Copies used to be named for the room alone. One of those still serves while the picture is the same.
+        let plain = "\(room.id.uuidString).\(kind)"
+        if let kept = try? Data(contentsOf: screens.appendingPathComponent(plain)), kept == picture { return plain }
+        let mark = SHA256.hash(data: picture).prefix(4).map { String(format: "%02x", $0) }.joined()
+        let name = "\(room.id.uuidString)-\(mark).\(kind)"
+        let copy = screens.appendingPathComponent(name)
         if !FileManager.default.fileExists(atPath: copy.path) {
-            try FileManager.default.copyItem(at: source, to: copy)
+            try picture.write(to: copy, options: .atomic)
         }
         return name
     }
@@ -105,9 +118,23 @@ public struct RulingStore: Sendable {
         public var job: String
         public var verdict: Ruling.Verdict
         public var by: Ruling.By
+        /// See `Ruling.pictureFromBefore`. Only `tickedOff` sets it.
+        public var pictureFromBefore: Bool? = nil
 
         public init(_ snag: Snag, on room: Room, job: String, verdict: Ruling.Verdict, by: Ruling.By) {
             self.snag = snag; self.room = room; self.job = job; self.verdict = verdict; self.by = by
+        }
+    }
+
+    /// What a look again ticked off, as decisions to keep: the snags it was asked about that are now
+    /// fixed. Each is on the room as it was before the look again, because that picture shows the
+    /// fault; the room afterwards may hold a new capture of the fixed screen. Record them before the
+    /// earlier picture is cleared away.
+    public static func tickedOff(before: Room, after: Room, asked: [UUID], job: String) -> [Decision] {
+        after.snags.filter { $0.status == .fixed && asked.contains($0.id) }.map { snag in
+            var decision = Decision(snag, on: before, job: job, verdict: .real, by: .lookAgain)
+            decision.pictureFromBefore = true
+            return decision
         }
     }
 
@@ -120,7 +147,7 @@ public struct RulingStore: Sendable {
             guard let image = try? keepScreenshot(of: decision.room) else { continue }
             fresh.append(Ruling(id: decision.snag.id, image: image, screen: decision.room.screen, job: decision.job,
                                 title: decision.snag.title, detail: decision.snag.detail, verdict: decision.verdict,
-                                by: decision.by, at: at))
+                                by: decision.by, at: at, pictureFromBefore: decision.pictureFromBefore))
         }
         guard !fresh.isEmpty else { return 0 }
         try add(fresh)
@@ -292,6 +319,21 @@ public extension Scorecard {
             missed: count(.missed), missedRaised: count(.missed, raised: true),
             dismissed: count(.notASnag), dismissedRaised: count(.notASnag, raised: true),
             errored: results.filter { $0.error != nil }.count + unjudged)
+    }
+
+    /// The rulings a run can be marked against, and the ones it can't: those a look again ticked off
+    /// while it still kept them with the new capture, whose picture is of the fixed screen.
+    static func usable(_ rulings: [Ruling]) -> (usable: [Ruling], leftOut: [Ruling]) {
+        var usable: [Ruling] = [], leftOut: [Ruling] = []
+        for ruling in rulings {
+            if ruling.by == .lookAgain, ruling.verdict == .real, ruling.pictureFromBefore != true { leftOut.append(ruling) } else { usable.append(ruling) }
+        }
+        return (usable, leftOut)
+    }
+
+    /// Says so when rulings were left out of a run. Nil when none were.
+    static func leftOutLine(_ leftOut: [Ruling]) -> String? {
+        leftOut.isEmpty ? nil : "Left out: \(leftOut.count) ticked off by a look again and kept with the picture from after the fix, which no longer shows it."
     }
 
     /// What a run will cost at most, before it is started: one inspection a screen and one judge a ruling.

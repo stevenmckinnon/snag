@@ -1671,15 +1671,16 @@ final class AppModel: ObservableObject {
                     room.tidyNotes()
                     room.inspectedPrint = readPrint
                 }
+                // Gone after a fix: it was real enough for someone to change code for it. Kept with the
+                // picture he raised it on (`current`), before that is cleared away: the new one is the
+                // fixed screen and can't show the fault.
+                if let after = book.room(roomID), !SampleScreen.isSample(after) {
+                    let real = RulingStore.tickedOff(before: current, after: after, asked: open.map(\.id), job: jobName.isEmpty ? "New job" : jobName)
+                    if !real.isEmpty { _ = try? rulings.record(real) }
+                }
                 if let fresh {
                     ImageCache.forget(oldPath)
                     if fresh.path != oldPath, Recheck.isOwnRecapture(oldPath) { try? FileManager.default.removeItem(atPath: oldPath) }
-                }
-                // Gone after a fix: it was real enough for someone to change code for it.
-                if let after = book.room(roomID), !SampleScreen.isSample(after) {
-                    let real = after.snags.filter { snag in snag.status == .fixed && open.contains(where: { $0.id == snag.id }) }
-                        .map { RulingStore.Decision($0, on: after, job: jobName.isEmpty ? "New job" : jobName, verdict: .real, by: .lookAgain) }
-                    if !real.isEmpty { _ = try? rulings.record(real) }
                 }
                 stillThere += disproved
                 says = SnailLines.rechecked(fixed: ticked, left: book.room(roomID)?.openSnags.count ?? 0)

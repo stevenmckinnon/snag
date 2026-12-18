@@ -4,6 +4,10 @@ All notable changes to Snag. Versions follow `VERSION`. Release builds use the v
 
 ## Unreleased
 
+- Fixed: a snag that a look again ticks off is kept, for marking him against later, with the screenshot he raised it on. Before, it was kept with the new capture, which is the fixed screen and no longer shows the fault. Each capture of a screen now keeps its own copy, so a ruling never borrows a picture from a different capture.
+- Changed: `Snag --rulings` leaves out the rulings kept that way before this fix, and says how many. They stay on file.
+- For developers: `RulingStore.tickedOff`, `Ruling.pictureFromBefore`, `Scorecard.usable`.
+
 ## 0.4.1 (2026-12-18)
 
 - New: Settings › Agents › Connect an agent has a way in for each place you might work with one: Claude Code, Claude Desktop, Codex, Cursor, VS Code, Gemini CLI, opencode and Zed, as well as the plain block for anything else. Pick one and it shows the command or settings block, copies it, and says where it goes. The README lists them too.
