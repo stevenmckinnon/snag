@@ -198,4 +198,45 @@ final class AgentServerTests: XCTestCase {
         XCTAssertEqual(snag["args"] as? [String], ["--mcp"])
         XCTAssertTrue(AgentServer.prompt(job: "Bin Man").hasPrefix("Fix the open snags on the \"Bin Man\" job in Snag."))
     }
+
+    /// Each client's own way in. The shapes are the clients', so a change here should come from their docs.
+    func testConnectRecipes() {
+        let snag = "/Applications/Snag.app/Contents/MacOS/Snag"
+        XCTAssertEqual(AgentClient.codex.snippet(executable: snag), "codex mcp add snag -- \"\(snag)\" --mcp")
+        XCTAssertEqual(AgentClient.gemini.snippet(executable: snag), "gemini mcp add --scope user snag \"\(snag)\" --mcp")
+        XCTAssertEqual(AgentClient.opencode.snippet(executable: snag), "opencode mcp add snag --global -- \"\(snag)\" --mcp")
+        XCTAssertEqual(AgentClient.vsCode.snippet(executable: snag),
+                       #"code --add-mcp '{"args":["--mcp"],"command":"/Applications/Snag.app/Contents/MacOS/Snag","name":"snag","type":"stdio"}'"#)
+
+        func servers(_ client: AgentClient, under key: String, executable: String = "/a b/Snag") -> [String: Any] {
+            let object = try! JSONSerialization.jsonObject(with: Data(client.snippet(executable: executable).utf8)) as! [String: Any]
+            return (object[key] as! [String: Any])["snag"] as! [String: Any]
+        }
+        for client in [AgentClient.claudeDesktop, .other] {
+            let entry = servers(client, under: "mcpServers")
+            XCTAssertEqual(entry["command"] as? String, "/a b/Snag")
+            XCTAssertEqual(entry["args"] as? [String], ["--mcp"])
+            XCTAssertNil(entry["type"])
+        }
+        XCTAssertEqual(servers(.cursor, under: "mcpServers")["type"] as? String, "stdio")
+        let zed = servers(.zed, under: "context_servers")
+        XCTAssertEqual(zed["command"] as? String, "/a b/Snag")
+        XCTAssertNotNil(zed["env"] as? [String: Any])
+
+        // A path a shell would otherwise take apart stays one argument.
+        XCTAssertEqual(AgentClient.claudeCode.snippet(executable: "/My $Apps/Sn\"ag"),
+                       #"claude mcp add --scope user snag -- "/My \$Apps/Sn\"ag" --mcp"#)
+        XCTAssertTrue(AgentClient.vsCode.snippet(executable: "/it's/Snag").contains(#"/it'\''s/Snag"#))
+
+        // Every client has a name, somewhere to put the snippet, and a snippet that starts Snag as a server.
+        for client in AgentClient.allCases {
+            XCTAssertFalse(client.name.isEmpty)
+            XCTAssertFalse(client.steps.isEmpty)
+            let snippet = client.snippet(executable: snag)
+            XCTAssertTrue(snippet.contains(snag) && snippet.contains("--mcp"), client.name)
+            XCTAssertEqual(client.copyLabel, client.kind == .command ? "Copy command" : "Copy config")
+        }
+        XCTAssertEqual(AgentClient.allCases.first, .claudeCode)
+        XCTAssertEqual(AgentClient.allCases.last, .other)
+    }
 }

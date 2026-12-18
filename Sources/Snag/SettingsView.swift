@@ -1,6 +1,39 @@
 import SwiftUI
 import SnagCore
 
+/// Pick where you work with an agent, and get what adds Snag there: the line or block itself, a button
+/// that copies it, and where it goes. `fixed` pins the choice for an offline render.
+struct AgentConnect: View {
+    let executable: String
+    var copied: String?
+    var fixed: AgentClient?
+    let copy: (AgentClient) -> Void
+    @AppStorage("agentClient") private var stored = AgentClient.claudeCode.rawValue
+
+    private var client: AgentClient { fixed ?? AgentClient(rawValue: stored) ?? .claudeCode }
+
+    var body: some View {
+        Picker("Where your agent runs", selection: Binding(get: { client }, set: { stored = $0.rawValue })) {
+            ForEach(AgentClient.allCases) { Text($0.name).tag($0) }
+        }
+        VStack(alignment: .leading, spacing: 8) {
+            Text(client.snippet(executable: executable))
+                .font(Theme.label(11))
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(client.kind == .command ? "Command for \(client.name)" : "Config for \(client.name)")
+            HStack(alignment: .firstTextBaseline) {
+                Text(client.steps)
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 12)
+                Button(copied == client.rawValue ? "Copied" : client.copyLabel) { copy(client) }
+            }
+        }
+    }
+}
+
 /// Settings: which model looks, how long he'll watch unattended, what counts as a snag, and what doesn't.
 struct SettingsView: View {
     @ObservedObject var model: AppModel
@@ -99,20 +132,9 @@ struct SettingsView: View {
             Section("Connect an agent") {
                 Text("Add Snag once to wherever you work with an agent. It can then fetch a job's snags, look at the screenshots and tell you what it fixed. Snag never edits code itself.")
                     .font(.callout).foregroundStyle(.secondary)
-                LabeledContent("Claude Code") {
-                    Button(copiedSetup == "command" ? "Copied" : "Copy command") {
-                        copySetup(AgentServer.claudeCodeCommand(executable: executable), as: "command")
-                    }
+                AgentConnect(executable: executable, copied: copiedSetup) { client in
+                    copySetup(client.snippet(executable: executable), as: client.rawValue)
                 }
-                Text("Run it once in any terminal. It adds Snag for Claude Code in every project on this Mac.")
-                    .font(.callout).foregroundStyle(.secondary)
-                LabeledContent("Other apps") {
-                    Button(copiedSetup == "config" ? "Copied" : "Copy config") {
-                        copySetup(AgentServer.config(executable: executable), as: "config")
-                    }
-                }
-                Text("For an app with its own MCP settings: paste this where it lists its servers.")
-                    .font(.callout).foregroundStyle(.secondary)
             }
             Section("Working by itself") {
                 Toggle("Let an agent have him inspect screens and check its fixes", isOn: $agentsMayInspect)

@@ -941,13 +941,11 @@ public struct AgentServer {
 
     /// What to run so Claude Code, in every project on this Mac, can reach Snag.
     public static func claudeCodeCommand(executable: String) -> String {
-        "claude mcp add --scope user snag -- \"\(executable)\" --mcp"
+        AgentClient.claudeCode.snippet(executable: executable)
     }
 
-    /// The same, as the block other apps ask for in their MCP settings.
+    /// The same, as the block other apps ask for in their MCP settings. `AgentClient` has each app's own.
     public static func config(executable: String) -> String {
-        let object: [String: Any] = ["mcpServers": ["snag": ["command": executable, "args": ["--mcp"]]]]
-        let data = (try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .withoutEscapingSlashes, .sortedKeys])) ?? Data()
-        return String(decoding: data, as: UTF8.self)
+        AgentClient.other.snippet(executable: executable)
     }
 }
