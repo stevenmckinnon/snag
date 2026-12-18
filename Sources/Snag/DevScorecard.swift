@@ -20,6 +20,7 @@ enum DevScorecard {
         let store = RulingStore()
         let kept = store.load()
         print("Rulings kept: \(RulingStore.tally(kept)).")
+        RulingStore.kindLines(kept).forEach { print($0) }
         // Ones kept with a picture of the fixed screen can't be marked against.
         let (rulings, leftOut) = Scorecard.usable(kept)
         if let line = Scorecard.leftOutLine(leftOut) { print(line) }

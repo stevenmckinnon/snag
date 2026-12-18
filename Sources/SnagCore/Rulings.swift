@@ -35,6 +35,8 @@ public struct Ruling: Codable, Equatable, Identifiable, Sendable {
     /// look again made before 0.4.2 have none: they were kept with the new capture, the fixed screen,
     /// which can't show the fault, so they are left out of a run (`Scorecard.usable`).
     public var pictureFromBefore: Bool? = nil
+    /// The snag's kind (`Snag.kind`), when he gave one.
+    public var kind: String? = nil
 
     /// The fault in words, as a judge is given it.
     public var said: String { detail.isEmpty ? title : "\(title): \(detail)" }
@@ -108,7 +110,7 @@ public struct RulingStore: Sendable {
     public func record(_ snag: Snag, on room: Room, job: String, verdict: Ruling.Verdict, by: Ruling.By, at: Date = Date()) throws {
         let image = try keepScreenshot(of: room)
         try add([Ruling(id: snag.id, image: image, screen: room.screen, job: job, title: snag.title, detail: snag.detail,
-                        verdict: verdict, by: by, at: at)])
+                        verdict: verdict, by: by, at: at, kind: snag.kind)])
     }
 
     /// One decision about a snag he raised, for `record(_:)`.
@@ -147,7 +149,7 @@ public struct RulingStore: Sendable {
             guard let image = try? keepScreenshot(of: decision.room) else { continue }
             fresh.append(Ruling(id: decision.snag.id, image: image, screen: decision.room.screen, job: decision.job,
                                 title: decision.snag.title, detail: decision.snag.detail, verdict: decision.verdict,
-                                by: decision.by, at: at, pictureFromBefore: decision.pictureFromBefore))
+                                by: decision.by, at: at, pictureFromBefore: decision.pictureFromBefore, kind: decision.snag.kind))
         }
         guard !fresh.isEmpty else { return 0 }
         try add(fresh)
@@ -190,6 +192,29 @@ public struct RulingStore: Sendable {
         let kept = now.rulings.filter { $0.id != id }
         guard kept.count != now.rulings.count else { return }
         try? save(kept, over: now)
+    }
+
+    /// How the owner ruled on each kind of snag he raised: the kinds dismissed most come first, since
+    /// those are the lines of the list that cost the owner most. Rulings with no kind aren't counted.
+    public static func byKind(_ rulings: [Ruling]) -> [(kind: String, real: Int, notASnag: Int)] {
+        var order: [String] = []
+        var counts: [String: (real: Int, notASnag: Int)] = [:]
+        for ruling in rulings where ruling.verdict != .missed {
+            guard let kind = ruling.kind else { continue }
+            if counts[kind] == nil { order.append(kind) }
+            if ruling.verdict == .real { counts[kind, default: (0, 0)].real += 1 } else { counts[kind, default: (0, 0)].notASnag += 1 }
+        }
+        return order.map { (kind: $0, real: counts[$0]!.real, notASnag: counts[$0]!.notASnag) }
+            .sorted { ($0.notASnag, -$0.real) > ($1.notASnag, -$1.real) }
+    }
+
+    /// The same, as lines to print. Empty when no ruling has a kind yet.
+    public static func kindLines(_ rulings: [Ruling]) -> [String] {
+        let kinds = byKind(rulings)
+        guard !kinds.isEmpty else { return [] }
+        let counted = rulings.filter { $0.kind != nil && $0.verdict != .missed }.count
+        return ["By kind (\(counted) of \(rulings.count) rulings have one):"]
+            + kinds.map { "- \($0.kind): \($0.real) real, \($0.notASnag) not a snag" }
     }
 
     /// "12 real, 5 not a snag, 2 he missed, on 9 screens."

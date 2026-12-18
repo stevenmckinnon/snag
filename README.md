@@ -120,6 +120,10 @@ you wrote in that are now raised (a rise means it found something), and dismisse
 (lower is better). Only a snag you added can show a change finding more, since the rest are things he
 already raised.
 
+Each snag he raises names the line of your rules it comes under (Spacing, Alignment, and so on), shown
+beside its severity. The name is kept with your decision, and `Snag --rulings` counts decisions by it, so
+you can see which line of the rules gets dismissed most. Decisions made before this have no name.
+
 ## Agents
 
 Snag is also an MCP server, so a coding agent can work from it wherever you use one. Connect it once from

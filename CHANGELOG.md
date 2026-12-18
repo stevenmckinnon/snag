@@ -4,6 +4,10 @@ All notable changes to Snag. Versions follow `VERSION`. Release builds use the v
 
 ## Unreleased
 
+- New: each snag names the line of your rules it comes under (Spacing, Alignment, and so on), shown beside its severity in the list. The names come from your own rules in Settings, so a line you add becomes a kind. Rules with no named lines work as before.
+- New: the kind is kept with each decision, and `Snag --rulings` counts decisions by kind, so you can see which line of the rules gets dismissed most.
+- For developers: `Snag.kind`, `Rubric.kinds(in:)`, `Ruling.kind`, `RulingStore.byKind`.
+
 ## 0.4.2 (2026-12-18)
 
 - Fixed: a snag that a look again ticks off is kept, for marking him against later, with the screenshot he raised it on. Before, it was kept with the new capture, which is the fixed screen and no longer shows the fault. Each capture of a screen now keeps its own copy, so a ruling never borrows a picture from a different capture.
