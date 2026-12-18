@@ -35,6 +35,8 @@ public enum ClaudeCLI {
             public var detail: String
             public var severity: Severity
             public var box: Box
+            /// Only asked for when the owner's list has named lines (`Rubric.kinds`).
+            public var kind: String?
         }
         public var screen: String
         public var snags: [Found]
@@ -194,7 +196,7 @@ public enum ClaudeCLI {
     }
 
     public static func inspect(imagePath: String, rubric: Rubric, model: String? = nil, job: String? = nil) async throws -> Reply {
-        let data = try await runAbout(imagePath: imagePath, job: job, prompt: rubric.prompt(imagePath: imagePath), schema: Rubric.schema,
+        let data = try await runAbout(imagePath: imagePath, job: job, prompt: rubric.prompt(imagePath: imagePath), schema: rubric.schema,
                                       model: model, name: sessionName("inspecting", imagePath: imagePath))
         return try parse(data)
     }
@@ -316,7 +318,8 @@ public extension Room {
     mutating func take(_ reply: ClaudeCLI.Reply) {
         screen = reply.screen
         snags = reply.snags.prefix(Rubric.maxSnagsPerRoom).map {
-            Snag(title: $0.title, detail: $0.detail, severity: $0.severity, box: $0.box.clamped)
+            let kind = $0.kind?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return Snag(title: $0.title, detail: $0.detail, severity: $0.severity, box: $0.box.clamped, kind: kind.isEmpty ? nil : kind)
         }
         state = .done
     }

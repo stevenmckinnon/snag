@@ -74,16 +74,20 @@ public struct Snag: Codable, Identifiable, Equatable, Sendable {
     /// The owner wrote it in themselves (he missed it). It is on the list like any other snag, but it
     /// is never sent to him: not in an inspection, not in a look again, not on the "not a snag" list.
     public var raisedByOwner: Bool
+    /// Which line of the owner's list he raised it under ("Spacing", "Alignment"), in his words, or
+    /// "Other". Nil for one raised before he was asked, one the owner wrote in, or a list with no names.
+    public var kind: String?
 
     public init(id: UUID = UUID(), title: String, detail: String, severity: Severity, box: Box, status: SnagStatus = .open,
                 claim: String? = nil, query: String? = nil, overruled: String? = nil, stillThere: Date? = nil,
-                raisedByOwner: Bool = false) {
+                raisedByOwner: Bool = false, kind: String? = nil) {
         self.id = id; self.title = title; self.detail = detail
         self.severity = severity; self.box = box; self.status = status; self.claim = claim; self.query = query
         self.overruled = overruled; self.stillThere = stillThere; self.raisedByOwner = raisedByOwner
+        self.kind = kind
     }
 
-    enum CodingKeys: String, CodingKey { case id, title, detail, severity, box, status, claim, query, overruled, stillThere, raisedByOwner }
+    enum CodingKeys: String, CodingKey { case id, title, detail, severity, box, status, claim, query, overruled, stillThere, raisedByOwner, kind }
 
     /// Open, and he can check it on a look again: one he raised, not one the owner wrote in.
     public var isCheckable: Bool { status == .open && !raisedByOwner }
@@ -114,6 +118,7 @@ public struct Snag: Codable, Identifiable, Equatable, Sendable {
         overruled = c.lenientOptional(String.self, .overruled, decoder)
         stillThere = c.lenientOptional(Date.self, .stillThere, decoder)
         raisedByOwner = c.lenient(Bool.self, .raisedByOwner, or: false, decoder)
+        kind = c.lenientOptional(String.self, .kind, decoder)
     }
 
     /// The owner's mark is written only when set, so a snag he raised is saved as it always was.
@@ -130,6 +135,7 @@ public struct Snag: Codable, Identifiable, Equatable, Sendable {
         try c.encodeIfPresent(overruled, forKey: .overruled)
         try c.encodeIfPresent(stillThere, forKey: .stillThere)
         if raisedByOwner { try c.encode(true, forKey: .raisedByOwner) }
+        try c.encodeIfPresent(kind, forKey: .kind)
     }
 
     /// What was said to an agent about it no longer applies once it is closed.

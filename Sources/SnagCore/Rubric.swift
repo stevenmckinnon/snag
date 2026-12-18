@@ -43,6 +43,37 @@ public struct Rubric: Sendable {
     {"type":"object","properties":{"screen":{"type":"string"},"snags":{"type":"array","items":{"type":"object","properties":{"title":{"type":"string"},"detail":{"type":"string"},"severity":{"type":"string","enum":["major","minor"]},"box":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"w":{"type":"number"},"h":{"type":"number"}},"required":["x","y","w","h"]}},"required":["title","detail","severity","box"]}}},"required":["screen","snags"]}
     """
 
+    /// For a snag that comes under none of the owner's lines.
+    public static let otherKind = "Other"
+
+    /// The names of the lines in a list of what counts as a snag: "Spacing" from "- Spacing: gaps are
+    /// even." A line needs a short name before its first colon to have one, so a list the owner wrote
+    /// as plain sentences has none. In order, each once.
+    public static func kinds(in taste: String) -> [String] {
+        var kinds: [String] = []
+        for line in taste.split(whereSeparator: \.isNewline) {
+            let text = line.trimmingCharacters(in: .whitespaces)
+            guard text.hasPrefix("- "), let colon = text.firstIndex(of: ":") else { continue }
+            let name = text[text.index(text.startIndex, offsetBy: 2)..<colon].trimmingCharacters(in: .whitespaces)
+            guard !name.isEmpty, name.count <= 24, name.split(separator: " ").count <= 3,
+                  !kinds.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }),
+                  name.caseInsensitiveCompare(otherKind) != .orderedSame else { continue }
+            kinds.append(name)
+        }
+        return kinds
+    }
+
+    /// The reply he is held to. When the owner's list has named lines, each snag also says which it
+    /// comes under, so the kinds the owner dismisses most can be counted (`RulingStore.byKind`).
+    public var schema: String {
+        let kinds = Rubric.kinds(in: taste)
+        guard !kinds.isEmpty else { return Rubric.schema }
+        let names = (kinds + [Rubric.otherKind]).map { "\"\($0.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\""))\"" }.joined(separator: ",")
+        return Rubric.schema
+            .replacingOccurrences(of: #""box":{"type":"object""#, with: #""kind":{"type":"string","enum":[\#(names)]},"box":{"type":"object""#)
+            .replacingOccurrences(of: #""required":["title","detail","severity","box"]"#, with: #""required":["title","detail","severity","box","kind"]"#)
+    }
+
     public func prompt(imagePath: String) -> String {
         var text = """
         You are a snagging inspector for app interfaces. A snag is a visible fault in a finished screen, the kind an owner with a sharp eye would send back.
@@ -63,6 +94,9 @@ public struct Rubric: Sendable {
         - `box`: the faulty region as fractions of the image's width and height, origin top-left.
         - `screen`: the device and screen in a few words, e.g. "iPad, Live TV channel grid".
         """
+        if !Rubric.kinds(in: taste).isEmpty {
+            text += "\n- `kind`: the line of the owner's list above that it comes under, by that line's name. \"\(Rubric.otherKind)\" if it comes under none of them. Choosing a kind is only a label: it doesn't make something a snag."
+        }
         let house = HouseRules.lines(houseRules)
         if !house.isEmpty {
             text += "\n\nWhat the owner says about this app's design:\n"

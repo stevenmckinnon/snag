@@ -216,8 +216,8 @@ enum DevRender {
         let draft = SnagDraft()
         if !screenshots.isEmpty {
             var first = [
-                Snag(title: "Gap between icon and title", detail: "The title sits far from its icon, so they don't read as one header.", severity: .major, box: Box(x: 0.15, y: 0.36, w: 0.5, h: 0.2)),
-                Snag(title: "Subtitle out of line with title", detail: "The subtitle starts back under the icon. The title and subtitle share no left edge.", severity: .minor, box: Box(x: 0.1, y: 0.6, w: 0.7, h: 0.16)),
+                Snag(title: "Gap between icon and title", detail: "The title sits far from its icon, so they don't read as one header.", severity: .major, box: Box(x: 0.15, y: 0.36, w: 0.5, h: 0.2), kind: "Spacing"),
+                Snag(title: "Subtitle out of line with title", detail: "The subtitle starts back under the icon. The title and subtitle share no left edge.", severity: .minor, box: Box(x: 0.1, y: 0.6, w: 0.7, h: 0.16), kind: "Alignment"),
                 Snag(title: "Cramped against the bottom edge", detail: "Far less padding below the subtitle than above the title.", severity: .minor, box: Box(x: 0.5, y: 0.8, w: 0.3, h: 0.15), status: .fixed),
             ]
             switch state {
@@ -367,6 +367,8 @@ enum DevInspect {
                 }
             }
             print(JobSheet.markdown(for: round))
+            // The sheet is what an agent reads and has no kinds in it; they are listed here to check them.
+            for snag in round.rooms.flatMap(\.snags) { print("kind: \(snag.kind ?? "none") | \(snag.title)") }
             done.signal()
         }
         done.wait()

@@ -475,7 +475,7 @@ struct SnagRow: View {
                             .fixedSize(horizontal: false, vertical: true)
                         // Severity in words too, not only the sticker's colour.
                         HStack(spacing: 6) {
-                            Text(severityName)
+                            Text(snag.kind.map { "\(severityName) · \($0)" } ?? severityName)
                             if snag.raisedByOwner {
                                 Text(OwnerSnag.markInApp)
                                     .padding(.horizontal, 5)
