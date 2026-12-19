@@ -164,22 +164,40 @@
         </div>
       </div>
 
-      <figure class="terminal" aria-label="A coding agent fixing faults with Snag">
-        <figcaption>your agent, in your project</figcaption>
-        <pre><span class="you">&gt; snag localhost:3000 and fix what's wrong</span>
+      <figure class="round" data-round aria-label="A coding agent working through a snag list with Snag">
+        <div class="round-bar">
+          <div class="seg" role="group" aria-label="What the agent is checking">
+            <button type="button" aria-pressed="true" data-round-kind="web">A website</button>
+            <button type="button" aria-pressed="false" data-round-kind="sim">A simulator</button>
+          </div>
+          <button type="button" class="replay" data-round-play hidden>Play again</button>
+        </div>
+        <!-- Shown finished, so the page reads the same without JavaScript or with motion turned down. -->
+        <div class="stage" data-kind="web" aria-hidden="true">
+          <div class="device f2" data-device>
+            <b>Your plants</b><i>3 need water today</i>
+            <span class="d-cards"><span></span><span></span><span></span></span>
+            <span class="d-cta">Water all</span>
+            <span class="d-scan"></span>
+            <span class="dot minor ok" data-d="1">✓</span>
+            <span class="dot minor ask" data-d="2">?</span>
+            <span class="dot major ok" data-d="3">✓</span>
+          </div>
+        </div>
+        <pre data-round-log><span class="you">&gt; snag localhost:3000 and fix what's wrong</span>
 
 <span class="tool">snag  inspect_page</span>  localhost:3000, phone and desktop
-      2 screens inspected. 5 snags open.
-
+      2 screens inspected. 3 snags open.
 <span class="tool">snag  get_screenshot</span>  Home, phone
-<span class="edit">edit  src/components/PlantRow.tsx</span>
-<span class="tool">snag  mark_fixed</span>  #2  Gave the card row one height
 <span class="edit">edit  src/components/Header.tsx</span>
 <span class="tool">snag  mark_fixed</span>  #1  One left margin for title and subtitle
-<span class="tool">snag  query_snag</span>  #4  Sample figures in the mockup, not a fault
+<span class="edit">edit  src/components/WaterButton.tsx</span>
+<span class="tool">snag  mark_fixed</span>  #3  Green for an everyday action
+<span class="tool">snag  query_snag</span>  #2  Featured plant, taller on purpose
 
 <span class="tool">snag  look_again</span>
-      4 gone. 1 queried, waiting for the owner.</pre>
+      2 gone. 1 queried, waiting for the owner.</pre>
+        <figcaption>Your agent's side of a round. The queried snag waits in Snag for your ruling.</figcaption>
       </figure>
     </section>
 
@@ -223,9 +241,12 @@
         <span class="clip" aria-hidden="true"></span>
         <p class="form-label">House rules</p>
         <p class="job">Greenhouse</p>
-        <p class="lined">The hero heading overlaps the photo on purpose.</p>
-        <p class="lined">Figures inside the product mockup are sample data.</p>
-        <p class="lined">Cards and buttons share one corner radius.</p>
+        <ul class="lines" data-house>
+          <li><button type="button" class="lined" aria-pressed="true" data-without="Without that line he raises “Heading runs over the photo” on every inspection.">The hero heading overlaps the photo on purpose.</button></li>
+          <li><button type="button" class="lined" aria-pressed="true" data-without="Without that line he raises “Placeholder figures left in the mockup”.">Figures inside the product mockup are sample data.</button></li>
+          <li><button type="button" class="lined" aria-pressed="true" data-without="Without that line he has no way to know a sharper corner on one button is wrong here.">Cards and buttons share one corner radius.</button></li>
+        </ul>
+        <p class="without" data-house-note role="status">Cross a line out to see what it's doing.</p>
         <figcaption>List what's deliberate on a job, one line each. Snag reads the list on every inspection of that job, and so does your agent, so neither of them "fixes" what you meant. Snag can also copy the lines from your DESIGN.md for you to review.</figcaption>
       </figure>
     </section>
@@ -254,6 +275,7 @@
         <a class="btn" href="https://github.com/stevenmckinnon/snag">Read the source</a>
       </div>
       <p class="quiet brew">Or with Homebrew: <code>brew install --cask stevenmckinnon/tap/snag</code></p>
+      <p class="quiet version">Version %VITE_SNAG_VERSION%. <a href="https://github.com/stevenmckinnon/snag/blob/main/CHANGELOG.md">What changed</a></p>
     </section>
   </main>
 

@@ -306,6 +306,123 @@ for (const specimen of document.querySelectorAll<HTMLButtonElement>(".specimen")
   });
 }
 
+// ---------- The agent's round: its lines come in one at a time, and the small screen follows them.
+type Step = { cls?: "you" | "tool" | "edit"; head?: string; rest?: string; wait?: number; act?: (d: HTMLElement) => void | Promise<void> };
+const dot = (d: HTMLElement, n: number) => d.querySelector<HTMLElement>(`[data-d="${n}"]`)!;
+const stick = (d: HTMLElement) => { for (const n of [1, 2, 3]) { dot(d, n).className = `dot ${n === 3 ? "major" : "minor"} on`; dot(d, n).textContent = String(n); } };
+const fixed = (n: number) => (d: HTMLElement) => { d.classList.remove(`f${n}`); };
+const asked = (d: HTMLElement) => { dot(d, 2).classList.replace("on", "ask"); dot(d, 2).textContent = "?"; };
+const ticked = (d: HTMLElement) => { for (const n of [1, 3]) { dot(d, n).classList.replace("on", "ok"); dot(d, n).textContent = "✓"; } };
+async function look(d: HTMLElement) {
+  if (still.matches) return;
+  const scan = d.querySelector<HTMLElement>(".d-scan")!;
+  await scan.animate([{ opacity: 1, translate: "0 -48px" }, { opacity: 1, translate: "0 152px" }, { opacity: 0, translate: "0 152px" }], { duration: 900 }).finished;
+}
+const ROUNDS: Record<string, Step[]> = {
+  web: [
+    { cls: "you", head: "> snag localhost:3000 and fix what's wrong", wait: 900 },
+    {},
+    { cls: "tool", head: "snag  inspect_page", rest: "  localhost:3000, phone and desktop", act: look },
+    { rest: "      2 screens inspected. 3 snags open.", act: stick, wait: 1100 },
+    { cls: "tool", head: "snag  get_screenshot", rest: "  Home, phone" },
+    { cls: "edit", head: "edit  src/components/Header.tsx" },
+    { cls: "tool", head: "snag  mark_fixed", rest: "  #1  One left margin for title and subtitle", act: fixed(1), wait: 900 },
+    { cls: "edit", head: "edit  src/components/WaterButton.tsx" },
+    { cls: "tool", head: "snag  mark_fixed", rest: "  #3  Green for an everyday action", act: fixed(3), wait: 900 },
+    { cls: "tool", head: "snag  query_snag", rest: "  #2  Featured plant, taller on purpose", act: asked, wait: 1100 },
+    {},
+    { cls: "tool", head: "snag  look_again", act: look },
+    { rest: "      2 gone. 1 queried, waiting for the owner.", act: ticked },
+  ],
+  sim: [
+    { cls: "you", head: "> put the plants screen up and snag it", wait: 900 },
+    {},
+    { cls: "edit", head: "run   xcrun simctl launch booted app.greenhouse" },
+    { cls: "tool", head: "snag  inspect_simulator", rest: "  job Greenhouse", act: look },
+    { rest: "      1 screen inspected. 3 snags open.", act: stick, wait: 1100 },
+    { cls: "tool", head: "snag  get_screenshot", rest: "  Your plants" },
+    { cls: "edit", head: "edit  Greenhouse/PlantsView.swift" },
+    { cls: "tool", head: "snag  mark_fixed", rest: "  #1  One left margin for title and subtitle", act: fixed(1), wait: 900 },
+    { cls: "edit", head: "edit  Greenhouse/WaterButton.swift" },
+    { cls: "tool", head: "snag  mark_fixed", rest: "  #3  Green for an everyday action", act: fixed(3), wait: 900 },
+    { cls: "tool", head: "snag  query_snag", rest: "  #2  Featured plant, taller on purpose", act: asked, wait: 1100 },
+    { cls: "edit", head: "run   xcodebuild, then the same screen back up" },
+    { cls: "tool", head: "snag  look_again", rest: "  Your plants", act: look },
+    { rest: "      2 gone. 1 queried, waiting for the owner.", act: ticked },
+  ],
+};
+
+const round = document.querySelector<HTMLElement>("[data-round]");
+if (round) {
+  const stage = round.querySelector<HTMLElement>(".stage")!;
+  const device = round.querySelector<HTMLElement>("[data-device]")!;
+  const log = round.querySelector<HTMLElement>("[data-round-log]")!;
+  const play = round.querySelector<HTMLButtonElement>("[data-round-play]")!;
+  const kinds = [...round.querySelectorAll<HTMLButtonElement>("[data-round-kind]")];
+  /** As in the hero: a step from an earlier playing stops when it sees a newer one. */
+  let playing = 0;
+
+  const line = (step: Step) => {
+    const el = document.createElement("span");
+    if (step.head) { const head = document.createElement("span"); head.className = step.cls ?? ""; head.textContent = step.head; el.append(head); }
+    el.append(step.rest ?? "");
+    log.append(el);
+  };
+  const clear = () => {
+    log.replaceChildren();
+    device.classList.add("f1", "f2", "f3");
+    for (const n of [1, 2, 3]) dot(device, n).className = "dot";
+  };
+  /** The whole round at once: what the page shows without motion, and what Stop jumps to. */
+  const finish = () => {
+    playing += 1;
+    clear();
+    for (const step of ROUNDS[stage.dataset.kind!]) line(step);
+    stick(device); fixed(1)(device); fixed(3)(device); asked(device); ticked(device);
+    play.textContent = "Play again";
+  };
+  const start = async () => {
+    if (still.matches) return finish();
+    const mine = ++playing;
+    clear();
+    play.textContent = "Stop";
+    for (const step of ROUNDS[stage.dataset.kind!]) {
+      line(step);
+      await step.act?.(device);
+      await new Promise((resolve) => setTimeout(resolve, step.wait ?? 520));
+      if (mine !== playing) return;
+    }
+    play.textContent = "Play again";
+  };
+
+  play.hidden = still.matches;
+  play.addEventListener("click", () => (play.textContent === "Stop" ? finish() : void start()));
+  for (const kind of kinds) {
+    kind.addEventListener("click", () => {
+      for (const other of kinds) other.setAttribute("aria-pressed", String(other === kind));
+      stage.dataset.kind = kind.dataset.roundKind;
+      void start();
+    });
+  }
+  // It plays once, the first time it is properly in view.
+  const seen = new IntersectionObserver((entries) => {
+    if (!entries.some((entry) => entry.isIntersecting)) return;
+    seen.disconnect();
+    void start();
+  }, { threshold: 0.5 });
+  seen.observe(round);
+}
+
+// ---------- House rules: cross a line out to see what it was doing.
+const houseNote = document.querySelector<HTMLElement>("[data-house-note]");
+for (const rule of document.querySelectorAll<HTMLButtonElement>("[data-house] .lined")) {
+  rule.addEventListener("click", () => {
+    const on = rule.getAttribute("aria-pressed") !== "true";
+    rule.setAttribute("aria-pressed", String(on));
+    if (houseNote) houseNote.textContent = on ? "Back in force. He reads it on every inspection of this job." : rule.dataset.without ?? "";
+  });
+}
+
 // ---------- Copy the connect command.
 const copy = document.querySelector<HTMLButtonElement>("[data-copy]");
 copy?.addEventListener("click", async () => {
