@@ -137,4 +137,6 @@ To publish, in this order (the appcast goes live with the push to main, so the i
 Then the Homebrew tap ($TAP_REPO), so \`brew upgrade\` offers it: Casks/snag.rb there becomes
 $CASK without its header comment:
   scripts/publish-cask.sh
+Then the site, which shows the version beside its download button:
+  (cd site && npm run deploy)
 DONE
