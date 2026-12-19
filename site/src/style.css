@@ -237,6 +237,10 @@ h3 { font-size: 1.1875rem; line-height: 1.25; font-weight: 700; }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 64px; align-items: start; }
 @media (max-width: 960px) { .split { grid-template-columns: minmax(0, 1fr); gap: 48px; } .band { padding-block: 72px; } }
 
+/* The film */
+.film { padding-block-end: 0; }
+.film video { display: block; inline-size: 100%; block-size: auto; aspect-ratio: 16 / 9; margin-block-start: 48px; border: 1px solid var(--hairline); border-radius: 14px; background: var(--blueprint-deep); box-shadow: 0 24px 48px rgb(0 0 0 / 0.3); }
+
 /* Specimens: small screens with one fault each. Pressed, the fault is put right. */
 .specimens { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 48px 32px; margin-block-start: 64px; }
 @media (max-width: 960px) { .specimens { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

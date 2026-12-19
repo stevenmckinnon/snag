@@ -7,6 +7,10 @@ whoever's fixing, and sign the screen off.
 Free and open source (MIT). macOS 14 or later, and [Claude Code](https://claude.com/claude-code) installed and signed in:
 every inspection is a Claude Code call on your own account. [PRIVACY.md](PRIVACY.md) says what leaves your Mac.
 
+[![Snag's launch film: it builds, tests pass, it still looks wrong](site/public/snag-film.jpg)](https://thesnag.app/#film)
+
+A whole round in 40 seconds: [watch the film](https://thesnag.app/#film).
+
 ## Install
 
 [Download the latest image](https://github.com/stevenmckinnon/snag/releases/latest/download/Snag.dmg) (also
