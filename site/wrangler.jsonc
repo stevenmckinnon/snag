@@ -1,5 +1,6 @@
-// Cloudflare deploy for thesnag.app: the built site (dist/) as Workers static assets. No Worker code
-// runs; every page and file is a static asset. The domain is a Workers Custom Domain, so Cloudflare
+// Cloudflare deploy for thesnag.app: the built site (dist/) as Workers static assets. Every page and
+// file is a static asset. Worker code (worker.js) runs for one address only, the film, because the
+// assets can't serve part of a file and Safari needs that to play a video. The domain is a Workers Custom Domain, so Cloudflare
 // makes the DNS record and certificate itself (the thesnag.app zone must be on the same account).
 // Deployed by `npm run deploy`, and only when the owner says so.
 {
@@ -9,5 +10,9 @@
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "thesnag.app", "custom_domain": true }],
-  "assets": { "directory": "./dist", "html_handling": "auto-trailing-slash", "not_found_handling": "404-page" }
+  "main": "worker.js",
+  "assets": {
+    "directory": "./dist", "binding": "ASSETS", "html_handling": "auto-trailing-slash", "not_found_handling": "404-page",
+    "run_worker_first": ["/snag-film.mp4"]
+  }
 }
