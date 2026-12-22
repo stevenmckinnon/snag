@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "ask": [
+      "Bash(git push *)",
+      "Bash(git -C * push *)",
+      "Bash(gh pr merge *)",
+      "Bash(gh api *merge*)",
+      "Bash(gh release create *)",
+      "Bash(gh release edit *)",
+      "Bash(gh release upload *)",
+      "Bash(gh release delete *)",
+      "Bash(scripts/release.sh *)",
+      "Bash(./scripts/release.sh *)",
+      "Bash(bash scripts/release.sh *)",
+      "Bash(scripts/publish-cask.sh *)",
+      "Bash(./scripts/publish-cask.sh *)",
+      "Bash(bash scripts/publish-cask.sh *)",
+      "Bash(npm *deploy*)",
+      "Bash(wrangler *)",
+      "Bash(npx wrangler *)",
+      "Bash(*Snag --scorecard*)",
+      "Bash(*Snag --rulings*--run*)",
+      "mcp__t3-code__pull_request_merge",
+      "Edit(/.claude/settings*.json)",
+      "Edit(/.github/workflows/**)",
+      "Edit(/scripts/check.sh)"
+    ],
+    "deny": [
+      "Bash(git reset *--hard*)",
+      "Bash(git -C * reset *--hard*)",
+      "Bash(git clean *)",
+      "Bash(git checkout -- *)",
+      "Bash(git checkout .)",
+      "Bash(git restore *)",
+      "Bash(git stash drop *)",
+      "Bash(git stash clear *)",
+      "Bash(.build/artifacts/sparkle/Sparkle/bin/generate_keys * -x *)",
+      "Bash(.build/artifacts/sparkle/Sparkle/bin/generate_keys * -f *)",
+      "Bash(.build/artifacts/sparkle/Sparkle/bin/generate_keys -x *)",
+      "Bash(.build/artifacts/sparkle/Sparkle/bin/generate_keys -f *)",
+      "Bash(security export *)",
+      "Bash(rm *Support/Snag*)",
+      "Edit(~/Library/Application Support/Snag/**)",
+      "Edit(/appcast.xml)"
+    ]
+  }
+}

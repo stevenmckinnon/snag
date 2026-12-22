@@ -1,6 +1,7 @@
 name: Tests
 
-# `swift test` on a Mac, since SnagCore uses Apple frameworks. Runs on pull requests, on pushes to main,
+# scripts/check.sh (the tests, the site build, the snail comparison) on a Mac, since SnagCore uses Apple
+# frameworks. Runs on pull requests, on pushes to main,
 # and by hand from the Actions tab. (A bare `push:` ran every pull request commit twice.)
 on:
   push:
@@ -23,8 +24,11 @@ jobs:
         run: |
           sudo xcode-select -s /Applications/Xcode_26.3.app
           swift --version
-      - name: Test
-        env:
-          # Never anyone's real jobs or lists, even on a runner.
-          SNAG_SUPPORT_DIR: ${{ runner.temp }}/snag-support
-        run: swift test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      # Sets its own scratch SNAG_SUPPORT_DIR, so never anyone's real jobs or lists, even on a runner.
+      - name: Check
+        run: scripts/check.sh
