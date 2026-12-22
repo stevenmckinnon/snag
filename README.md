@@ -235,6 +235,7 @@ specific; a broad one can hide real faults, and `Snag --rulings --run --house` i
 
 ```sh
 swift test                 # the logic
+scripts/check.sh           # the tests, the site build and the snail comparison: what CI runs
 swift run Snag             # run from source
 scripts/build-app.sh       # build/Snag.app, with its icon, signed with your Developer ID if you have one
 scripts/install.sh         # builds it, puts it in /Applications and points Claude Code's snag entry there

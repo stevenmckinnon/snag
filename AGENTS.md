@@ -12,7 +12,9 @@ and don't add another dependency without the owner saying so.
 
 ## Check your work
 
-- `swift test`
+- `scripts/check.sh`: the tests, the site build, and the site's snail against the app's. CI runs the same
+  script. `swift test --filter <name>` while you work.
+- `.claude/skills/verify/SKILL.md`: which render or launch shows a given change, with exact commands.
 - Any run of the app or a dev command: set `SNAG_SUPPORT_DIR` to a scratch folder, so the owner's
   jobs, lists and sign-ins are never touched.
 - To see the app as a stranger would, name a stand-in Claude Code: `SNAG_CLAUDE=<path>` (a path with
@@ -67,7 +69,9 @@ and don't add another dependency without the owner saying so.
   `scripts/release.sh`, never by hand). The Sparkle private key lives in the owner's Keychain (account
   "snag") and nowhere else: never export it, print it or put it in the repository. Anything that changes
   what Snag captures, keeps or sends needs PRIVACY.md changing with it.
-- Nothing is committed, pushed or released without the owner's yes.
+- Nothing is committed, pushed or released without the owner's yes. `.claude/settings.json` makes Claude
+  Code ask before the commands that publish or spend, and refuses those that lose work. It matches the
+  text of a command only, so don't reword one to get past it: say what was blocked.
 - The inspector's voice is dry and brief (`SnailLines`). Interface copy is plain: say what happens.
 - He is drawn from `SnailSprite` (SnagCore): one grid per mood and step, eight steps a second, still under
   Reduce Motion. The site has its own copy in `site/src/snail.ts`. Change both together, then run
