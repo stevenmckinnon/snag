@@ -129,11 +129,21 @@ cp "$DMG" "$LATEST"
 cat <<DONE
 
 Made $DMG (and $LATEST, the same image for the site's download button), and added $VERSION to appcast.xml, CHANGELOG.md and $CASK. Nothing is published.
-To publish, in this order (the appcast goes live with the push to main, so the image must be up first):
+To publish, one step at a time. The appcast goes live when the pull request is merged, so the checks
+must have passed and the image must be up first.
+1. Put the changes on a branch and open a pull request:
+  git switch -c release-$VERSION
   git add VERSION appcast.xml CHANGELOG.md $CASK $NOTES && git commit -m "Release $VERSION"
+  git push -u origin release-$VERSION
+  gh pr create --repo $REPO --base main --head release-$VERSION --title "Release $VERSION" --body-file $NOTES
+2. Wait for its checks to pass (if it says there are none yet, run it again in a moment):
+  gh pr checks release-$VERSION --repo $REPO --watch
+3. Tag that commit and put the image up:
   git tag -a v$VERSION -m "Snag $VERSION" && git push origin v$VERSION
   gh release create v$VERSION "$DMG" "$LATEST" --repo $REPO --title "Snag $VERSION" --notes-file $NOTES --verify-tag
-  git push origin main
+4. Merge, which offers the update to everyone. A merge commit, not a squash, so the tag stays in main's history:
+  gh pr merge release-$VERSION --repo $REPO --merge
+  git switch main && git pull --ff-only
 Then the Homebrew tap ($TAP_REPO), so \`brew upgrade\` offers it: Casks/snag.rb there becomes
 $CASK without its header comment:
   scripts/publish-cask.sh

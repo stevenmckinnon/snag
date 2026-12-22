@@ -245,8 +245,9 @@ scripts/publish-cask.sh    # after a release: puts packaging/homebrew/snag.rb in
 ```
 
 `scripts/release.sh` publishes nothing: it leaves the image in `dist/`, the new entry in `appcast.xml`, the
-changelog and the cask as changes for you to commit, and prints the commands that publish. What it needs is at the
-top of the script.
+changelog and the cask as changes for you to commit, and prints the commands that publish. The release goes to
+`main` through a pull request, and merging it is what offers the update to everyone. What it needs is at the top
+of the script.
 
 ### Updates
 
